@@ -10,6 +10,10 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-29 (2) — Pushed to main; user scott_t
+- Committed `7631e48` (the vendor support row on the flow scorecards and the Vendor Support scroll fix; the 2026-11-29 entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m33s; live `/api/health` returns version `7631e48`.
+- At the user's request, created user `scott_t` (role Editor, with a password) via `POST /api/admin/users`, so it is hashed and recorded in User Activity. Sign-in was verified, and a wrong password gets 401. Atlas is shared, so the account exists on Azure too. The password is deliberately not recorded here.
+
 ### 2026-11-29 — Vendor support on the Dashboard flow scorecards
 - [FlowScorecardBoard.tsx](client/src/components/FlowScorecardBoard.tsx) gains a **Support** row (between Defect and TCO). It is fetched separately from `/api/support-lifecycle/flows`, like change exposure, so it never blocks the tiles.
   - **Level:** the flow's Vendor Support rating (red / amber / green; "no data" → grey).
