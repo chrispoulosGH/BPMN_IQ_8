@@ -558,6 +558,7 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
   // tile is clicked (see handleHeatMapFlowSelect). Takes priority over
   // radarDomainFocus in ProcessChangeRadar when both are set.
   const [radarDiagramFocus, setRadarDiagramFocus] = useState<string | null>(null);
+  const [vendorSupportFocus, setVendorSupportFocus] = useState<string | null>(null);
   // Which sub-tab of the "Process Changes" outer tab is showing.
   const [processChangeSubTab, setProcessChangeSubTab] = useState<'heatMap' | 'radar'>('heatMap');
   // Business Processes tab: modeled diagrams vs. processes discovered from traces.
@@ -1896,6 +1897,15 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
     setBusinessProcessSubTab('processes');
   }, [rebuildCompositeCanvas]);
 
+  // Flow scorecard "Support" row → Vendor Support tab with that flow open.
+  const handleOpenVendorSupport = useCallback((flow: { diagramId: string }) => {
+    setVendorSupportFocus(flow.diagramId);
+    handleOuterTabChange('vendorSupport');
+  }, [handleOuterTabChange]);
+  useEffect(() => {
+    if (activeOuterTab !== 'vendorSupport') setVendorSupportFocus(null);
+  }, [activeOuterTab]);
+
   // Both focus values are only valid for the visit they were set for — clear
   // them as soon as the user leaves Process Change Radar, so a later direct
   // click on that tab (not via the dashboard or heat map) doesn't inherit a
@@ -3212,7 +3222,7 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
                 label: outerTabLabel('execDashboard', <span><FundOutlined /> Dashboard</span>),
                 // destroyInactiveTabPane means mounting here is a fresh fetch
                 // every visit, same as Process Change Radar below.
-                children: <ExecutiveDashboard onSelectDomain={handleDashboardDomainSelect} onOpenFlow={handleDashboardFlowOpen} onOpenChangeRadar={handleHeatMapFlowSelect} />,
+                children: <ExecutiveDashboard onSelectDomain={handleDashboardDomainSelect} onOpenFlow={handleDashboardFlowOpen} onOpenChangeRadar={handleHeatMapFlowSelect} onOpenVendorSupport={handleOpenVendorSupport} />,
               },
               {
                 key: 'businessMetrics',
@@ -3222,7 +3232,7 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
               {
                 key: 'vendorSupport',
                 label: outerTabLabel('vendorSupport', <span><SafetyCertificateOutlined /> Vendor Support</span>),
-                children: <VendorSupport canEdit={hasAdminWrite} onOpenFlow={(diagramId) => handleDashboardFlowOpen({ diagramId, neighborhoodName: 'LLM AMI' })} />,
+                children: <VendorSupport canEdit={hasAdminWrite} initialDiagramId={vendorSupportFocus} onOpenFlow={(diagramId) => handleDashboardFlowOpen({ diagramId, neighborhoodName: 'LLM AMI' })} />,
               },
               {
                 key: 'analytics',

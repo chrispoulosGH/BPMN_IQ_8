@@ -284,7 +284,7 @@ function Register({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenFlow?: (diagramId: string) => void; canEdit?: boolean }) {
+export default function VendorSupport({ onOpenFlow, canEdit = false, initialDiagramId = null }: { onOpenFlow?: (diagramId: string) => void; canEdit?: boolean; initialDiagramId?: string | null }) {
   const [data, setData] = useState<SupportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -292,6 +292,7 @@ export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenF
   const [domain, setDomain] = useState<string | undefined>();
   const [rating, setRating] = useState<SupportRating | undefined>();
   const [q, setQ] = useState('');
+  const [expanded, setExpanded] = useState<string[]>(initialDiagramId ? [initialDiagramId] : []);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -299,6 +300,12 @@ export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenF
     getVendorSupport().then(setData).catch((e) => setError(e?.response?.data?.error || e.message)).finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
+  // Opened from a flow scorecard: show just that flow, expanded.
+  useEffect(() => {
+    if (!initialDiagramId || !data) return;
+    const f = data.flows.find((x) => x.diagramId === initialDiagramId);
+    if (f) { setQ(f.name); setExpanded([f.diagramId]); }
+  }, [initialDiagramId, data]);
 
   const flows = useMemo(() => (data?.flows || [])
     .filter((f) => (!domain || f.domain === domain) && (!rating || f.rating === rating)
@@ -339,7 +346,7 @@ export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenF
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '12px 14px' }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
           <span style={{ fontWeight: 600, color: '#0f172a' }}>Business flows</span>
-          <Input.Search allowClear placeholder="Flow or application" style={{ width: 220 }} onChange={(e) => setQ(e.target.value)} />
+          <Input.Search allowClear placeholder="Flow or application" style={{ width: 220 }} value={q} onChange={(e) => setQ(e.target.value)} />
           <Select allowClear placeholder="All domains" style={{ width: 240 }} value={domain} onChange={setDomain}
             options={data.byDomain.map((d) => ({ value: d.domain, label: `${d.domain} (${d.flows})` }))} />
           <Select allowClear placeholder="All ratings" style={{ width: 170 }} value={rating} onChange={setRating}
@@ -348,7 +355,7 @@ export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenF
         </div>
         <Table<SupportFlow>
           size="small" dataSource={flows} rowKey="diagramId" pagination={{ pageSize: 20, showSizeChanger: false }}
-          expandable={{ expandRowByClick: true, expandedRowRender: (f) => <FlowDetail flow={f} onOpenFlow={onOpenFlow} /> }}
+          expandable={{ expandRowByClick: true, expandedRowKeys: expanded, onExpandedRowsChange: (keys) => setExpanded(keys as string[]), expandedRowRender: (f) => <FlowDetail flow={f} onOpenFlow={onOpenFlow} /> }}
           columns={[
             { title: 'Flow', render: (_, f) => <span><b>{f.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>{f.domain}</div></span> },
             {
@@ -390,7 +397,7 @@ export default function VendorSupport({ onOpenFlow, canEdit = false }: { onOpenF
   );
 
   return (
-    <div style={{ padding: 16, background: '#f8fafc', minHeight: '100%' }}>
+    <div style={{ padding: 16, background: '#f8fafc', height: '100%', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
         <div style={{ fontSize: 18, fontWeight: 600, color: '#0f172a' }}>Vendor Support</div>
         <span style={{ color: '#64748b', fontSize: 13 }}>When the hardware, operating systems and software behind each business flow lose vendor support</span>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Segmented, Select, Spin, Tooltip, Typography } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { getFlowScorecards, getProcessChangeRadar } from '../api';
+import { getFlowScorecards, getProcessChangeRadar, getVendorSupport, type SupportFlow } from '../api';
 import type { FlowScorecard } from '../types';
 import { computeFlowExposure, normalizeDomainLabel, RAG_COLOR, type FlowExposure } from '../utils/domainExposure';
 
@@ -17,6 +17,13 @@ const LEVEL_LABEL: Record<Level, string> = { red: 'Critical', amber: 'Needs atte
 function changeLevel(exposure: FlowExposure | undefined, radarAvailable: boolean): Level {
   if (!radarAvailable || !exposure || !exposure.issueCount) return 'none';
   return exposure.rag;
+}
+// Vendor support uses the Vendor Support tab's own flow rating (supportLifecycle.js):
+// red = 25%+ of servers or 10%+ of software unsupported now; amber = anything
+// unsupported now, or red levels within 12 months.
+function supportLevel(support: SupportFlow | undefined): Level {
+  if (!support || support.rating === 'no data') return 'none';
+  return support.rating;
 }
 function soxLevel(sox: FlowScorecard['sox']): Level {
   if (!sox.inScope) return 'none';
@@ -59,12 +66,13 @@ const money = (n: number) => {
 interface Tile {
   card: FlowScorecard;
   exposure?: FlowExposure;
-  levels: { change: Level; sox: Level; security: Level; defect: Level };
+  support?: SupportFlow;
+  levels: { change: Level; sox: Level; security: Level; defect: Level; support: Level };
   overall: Level;
   tcoChangePct: number | null;
 }
 
-type SortKey = 'health' | 'tco' | 'security' | 'defect' | 'sox' | 'change' | 'name';
+type SortKey = 'health' | 'tco' | 'security' | 'defect' | 'sox' | 'change' | 'support' | 'name';
 const SORTS: Array<{ value: SortKey; label: string }> = [
   { value: 'health', label: 'Overall health (worst first)' },
   { value: 'tco', label: 'TCO (highest first)' },
@@ -72,6 +80,7 @@ const SORTS: Array<{ value: SortKey; label: string }> = [
   { value: 'defect', label: 'Defect risk (highest first)' },
   { value: 'sox', label: 'SOX deviations (most first)' },
   { value: 'change', label: 'Change exposure (most points first)' },
+  { value: 'support', label: 'Vendor support (most unsupported first)' },
   { value: 'name', label: 'Name' },
 ];
 function compareTiles(sort: SortKey) {
@@ -83,6 +92,10 @@ function compareTiles(sort: SortKey) {
       case 'defect': return (b.card.defect?.probability ?? -1) - (a.card.defect?.probability ?? -1) || byName;
       case 'sox': return (b.card.sox.bySeverity.High - a.card.sox.bySeverity.High) || (b.card.sox.openDeviations - a.card.sox.openDeviations) || byName;
       case 'change': return (b.exposure?.totalPoints ?? 0) - (a.exposure?.totalPoints ?? 0) || byName;
+      case 'support': {
+        const score = (t: Tile) => (t.support ? t.support.checkpoints[0].serversPct + t.support.checkpoints[0].softwarePct + t.support.checkpoints[1].serversPct / 100 : -1);
+        return score(b) - score(a) || byName;
+      }
       case 'name': return byName;
       default: {
         const redCount = (t: Tile) => Object.values(t.levels).filter((l) => l === 'red').length;
@@ -97,23 +110,28 @@ interface FlowScorecardBoardProps {
   onOpenFlow?: (flow: { diagramId: string; neighborhoodName: string | null }) => void;
   /** Jump to Process Change Radar focused on the flow (change exposure row). */
   onOpenChangeRadar?: (flow: { diagramId: string; domain: string }) => void;
+  /** Open the Vendor Support tab on the flow (support row). */
+  onOpenVendorSupport?: (flow: { diagramId: string }) => void;
 }
 
 /**
  * Dashboard tab: one tile per business process flow, each showing several
  * measurements side by side — change exposure (live Jira, via Process Change
  * Radar), SOX compliance (controls and open deviations), security risk,
- * defect risk and total cost of ownership. Scorecards come from
- * GET /api/dashboard/flow-scorecards; change exposure is merged in from the
- * radar separately so a slow or unconfigured Jira never blocks the tiles.
+ * defect risk, vendor support exposure and total cost of ownership.
+ * Scorecards come from GET /api/dashboard/flow-scorecards; change exposure
+ * (radar) and vendor support (/api/support-lifecycle/flows) are merged in
+ * separately so a slow or unavailable source never blocks the tiles.
  */
-export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: FlowScorecardBoardProps) {
+export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar, onOpenVendorSupport }: FlowScorecardBoardProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cards, setCards] = useState<FlowScorecard[]>([]);
   const [tcoYear, setTcoYear] = useState<number | null>(null);
   const [exposureById, setExposureById] = useState<Map<string, FlowExposure>>(new Map());
   const [radarState, setRadarState] = useState<'loading' | 'ok' | 'unavailable'>('loading');
+  const [supportById, setSupportById] = useState<Map<string, SupportFlow>>(new Map());
+  const [supportState, setSupportState] = useState<'loading' | 'ok' | 'unavailable'>('loading');
   const [search, setSearch] = useState('');
   const [domain, setDomain] = useState<string>('__all__');
   const [sort, setSort] = useState<SortKey>('health');
@@ -130,6 +148,10 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
         setRadarState('ok');
       })
       .catch(() => setRadarState('unavailable'));
+    setSupportState('loading');
+    getVendorSupport()
+      .then((data) => { setSupportById(new Map(data.flows.map((f) => [f.diagramId, f]))); setSupportState('ok'); })
+      .catch(() => setSupportState('unavailable'));
     try {
       const data = await getFlowScorecards();
       setCards(data.scorecards);
@@ -144,21 +166,24 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
 
   const tiles: Tile[] = useMemo(() => cards.map((card) => {
     const exposure = exposureById.get(card.diagramId);
+    const support = supportById.get(card.diagramId);
     const levels = {
       change: changeLevel(exposure, radarState === 'ok'),
       sox: soxLevel(card.sox),
       security: securityLevel(card.security),
       defect: defectLevel(card.defect),
+      support: supportLevel(support),
     };
     const prior = card.tco.priorYearTotal;
     return {
       card,
       exposure,
+      support,
       levels,
       overall: overallLevel(Object.values(levels)),
       tcoChangePct: prior ? Math.round(((card.tco.total - prior) / prior) * 100) : null,
     };
-  }), [cards, exposureById, radarState]);
+  }), [cards, exposureById, radarState, supportById]);
 
   const domains = useMemo(() => [...new Set(cards.map((c) => normalizeDomainLabel(c.domain)))].sort(), [cards]);
 
@@ -194,6 +219,7 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
     soxOpen: visible.reduce((s, t) => s + t.card.sox.openDeviations, 0),
     soxHigh: visible.reduce((s, t) => s + t.card.sox.bySeverity.High, 0),
     changing: visible.filter((t) => (t.exposure?.issueCount || 0) > 0).length,
+    unsupported: visible.filter((t) => t.support && (t.support.checkpoints[0].serversAffected + t.support.checkpoints[0].software) > 0).length,
   }), [visible]);
 
   return (
@@ -201,13 +227,13 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Title level={4} style={{ margin: 0 }}>Process Flow Scorecards</Title>
-          <Text type="secondary">One tile per business process flow — change exposure, SOX compliance, security risk, defect risk and total cost of ownership.</Text>
+          <Text type="secondary">One tile per business process flow — change exposure, SOX compliance, security risk, defect risk, vendor support and total cost of ownership.</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Refresh</Button>
       </div>
 
       {/* KPI strip */}
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         {[
           { label: 'Flows shown', value: kpis.flows.toLocaleString() },
           { label: 'Critical', value: kpis.red.toLocaleString(), color: LEVEL_COLOR.red },
@@ -215,6 +241,7 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
           { label: `Total TCO${tcoYear ? ` (${tcoYear})` : ''}`, value: money(kpis.tco) },
           { label: 'Open SOX deviations', value: `${kpis.soxOpen}${kpis.soxHigh ? ` · ${kpis.soxHigh} high` : ''}`, color: kpis.soxHigh ? LEVEL_COLOR.red : undefined },
           { label: 'Flows with in-flight change', value: radarState === 'ok' ? kpis.changing.toLocaleString() : radarState === 'loading' ? '…' : 'n/a' },
+          { label: 'Flows on unsupported tech', value: supportState === 'ok' ? kpis.unsupported.toLocaleString() : supportState === 'loading' ? '…' : 'n/a' },
         ].map((k) => (
           <div key={k.label} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
             <div className="text-[11px] uppercase tracking-wide text-slate-500">{k.label}</div>
@@ -243,6 +270,7 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
               <div><b>SOX</b>: red = under 75% of controls free of open deviations, or 3+ High deviations; amber = any open deviation; green = in scope, none open.</div>
               <div><b>Security</b>: red = breach probability ≥ 25%; amber ≥ 15%.</div>
               <div><b>Defect</b>: red = failure probability ≥ 15%; amber ≥ 10%.</div>
+              <div><b>Support</b>: vendor support of the flow’s servers, operating systems and software. Red = 25%+ of servers or 10%+ of software unsupported now; amber = anything unsupported now, or red levels within 12 months. Hardware dates are estimated from the server generation unless an administrator entered the vendor date.</div>
               <div><b>TCO</b>: allocated application run cost + server hosting + software maintenance + the flow's feature dev spend. Not rated — shown with year-over-year change.</div>
               <div><b>Overall</b>: Critical = 2 or more measures red; Needs attention = 1 red or 2+ amber; otherwise Healthy.</div>
             </div>
@@ -251,6 +279,7 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
           <span className="cursor-help underline decoration-dotted">How are tiles rated?</span>
         </Tooltip>
         {radarState === 'unavailable' && <span className="text-amber-600">Change exposure unavailable (Jira not reachable or not configured).</span>}
+        {supportState === 'unavailable' && <span className="text-amber-600">Vendor support unavailable.</span>}
       </div>
 
       {error && <Alert className="mt-4" type="error" showIcon message={error} />}
@@ -269,7 +298,7 @@ export default function FlowScorecardBoard({ onOpenFlow, onOpenChangeRadar }: Fl
               </div>
               <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
                 {group.tiles.map((tile) => (
-                  <FlowTile key={tile.card.diagramId} tile={tile} radarState={radarState} onOpenFlow={onOpenFlow} onOpenChangeRadar={onOpenChangeRadar} />
+                  <FlowTile key={tile.card.diagramId} tile={tile} radarState={radarState} supportState={supportState} onOpenFlow={onOpenFlow} onOpenChangeRadar={onOpenChangeRadar} onOpenVendorSupport={onOpenVendorSupport} />
                 ))}
               </div>
             </div>
@@ -300,8 +329,14 @@ function MeasureRow({ label, level, value, detail, bar, onClick }: { label: stri
   );
 }
 
-function FlowTile({ tile, radarState, onOpenFlow, onOpenChangeRadar }: { tile: Tile; radarState: 'loading' | 'ok' | 'unavailable'; onOpenFlow?: FlowScorecardBoardProps['onOpenFlow']; onOpenChangeRadar?: FlowScorecardBoardProps['onOpenChangeRadar'] }) {
-  const { card, exposure, levels, overall, tcoChangePct } = tile;
+function FlowTile({ tile, radarState, supportState, onOpenFlow, onOpenChangeRadar, onOpenVendorSupport }: {
+  tile: Tile; radarState: 'loading' | 'ok' | 'unavailable'; supportState: 'loading' | 'ok' | 'unavailable';
+  onOpenFlow?: FlowScorecardBoardProps['onOpenFlow']; onOpenChangeRadar?: FlowScorecardBoardProps['onOpenChangeRadar']; onOpenVendorSupport?: FlowScorecardBoardProps['onOpenVendorSupport'];
+}) {
+  const { card, exposure, support, levels, overall, tcoChangePct } = tile;
+  const hasInfra = Boolean(support && (support.totals.servers || support.totals.software));
+  const sNow = support?.checkpoints[0];
+  const s1y = support?.checkpoints[1];
   const { sox, security, defect, tco } = card;
   return (
     <div
@@ -376,6 +411,27 @@ function FlowTile({ tile, radarState, onOpenFlow, onOpenChangeRadar }: { tile: T
               <div>{defect.atRiskAssets} of {defect.assets} servers/software at risk (warranty/firmware, capacity, backups, end-of-support)</div>
             </div>
           ) : 'No application infrastructure linked to this flow'}
+        />
+        <MeasureRow
+          label="Support"
+          level={levels.support}
+          value={supportState === 'loading' ? 'Loading…' : supportState === 'unavailable' ? 'Unavailable' : hasInfra && sNow && s1y
+            ? <>{Math.round(sNow.serversPct)}%→{Math.round(s1y.serversPct)}% srv · {Math.round(s1y.softwarePct)}% sw</>
+            : <span className="text-slate-400">No catalogued infrastructure</span>}
+          detail={hasInfra && support ? (
+            <div className="text-xs leading-5">
+              <div><b>Vendor support</b> — {support.totals.servers} servers, {support.totals.software} software installs</div>
+              <div className="italic">Tile shows servers unsupported now → in 1 year, and software unsupported in 1 year.</div>
+              {support.checkpoints.map((c) => (
+                <div key={c.label}>{c.label}: {c.serversAffected} servers ({Math.round(c.serversPct)}%; hardware {c.hardware}, OS {c.os}) · {c.software} software ({Math.round(c.softwarePct)}%)</div>
+              ))}
+              {support.nextLoss && <div>Next to lose support: {support.nextLoss.product} {support.nextLoss.version} on {support.nextLoss.date}</div>}
+              {sNow && sNow.outOfWarranty > 0 && <div>{sNow.outOfWarranty} servers out of warranty (not counted as unsupported)</div>}
+              {support.uncataloguedApplications.length > 0 && <div style={{ color: '#ffd591' }}>Not in catalog, not counted: {support.uncataloguedApplications.join(', ')}</div>}
+              <div className="mt-1 italic">Hardware dates are estimates unless an administrator entered the vendor date.{onOpenVendorSupport ? ' Click to open in Vendor Support.' : ''}</div>
+            </div>
+          ) : 'None of this flow’s applications has catalogued servers or software'}
+          onClick={hasInfra && onOpenVendorSupport ? () => onOpenVendorSupport({ diagramId: card.diagramId }) : undefined}
         />
         <MeasureRow
           label={`TCO${tco.year ? ` '${String(tco.year).slice(2)}` : ''}`}

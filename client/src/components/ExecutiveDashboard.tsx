@@ -7,6 +7,7 @@ interface ExecutiveDashboardProps {
   onSelectDomain?: (domain: string) => void;
   onOpenFlow?: (flow: { diagramId: string; neighborhoodName: string | null }) => void;
   onOpenChangeRadar?: (flow: { diagramId: string; domain: string }) => void;
+  onOpenVendorSupport?: (flow: { diagramId: string }) => void;
 }
 
 /**
@@ -18,13 +19,13 @@ interface ExecutiveDashboardProps {
  * Board. Add future widgets as further sections here rather than growing any
  * one widget to cover more ground.
  */
-export default function ExecutiveDashboard({ onSelectDomain, onOpenFlow, onOpenChangeRadar }: ExecutiveDashboardProps) {
+export default function ExecutiveDashboard({ onSelectDomain, onOpenFlow, onOpenChangeRadar, onOpenVendorSupport }: ExecutiveDashboardProps) {
   return (
     <div className="h-full w-full overflow-y-auto bg-slate-50 p-5">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-5">
         <BusinessMetricTiles />
         <FlowEfficiencyBoard onOpenFlow={onOpenFlow} />
-        <FlowScorecardBoard onOpenFlow={onOpenFlow} onOpenChangeRadar={onOpenChangeRadar} />
+        <FlowScorecardBoard onOpenFlow={onOpenFlow} onOpenChangeRadar={onOpenChangeRadar} onOpenVendorSupport={onOpenVendorSupport} />
         <ChangeExposureBoard onSelectDomain={onSelectDomain} />
       </div>
     </div>

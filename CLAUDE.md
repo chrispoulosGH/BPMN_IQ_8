@@ -10,6 +10,20 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-29 — Vendor support on the Dashboard flow scorecards
+- [FlowScorecardBoard.tsx](client/src/components/FlowScorecardBoard.tsx) gains a **Support** row (between Defect and TCO). It is fetched separately from `/api/support-lifecycle/flows`, like change exposure, so it never blocks the tiles.
+  - **Level:** the flow's Vendor Support rating (red / amber / green; "no data" → grey).
+  - **Value:** `11%→18% srv · 0% sw` = servers unsupported now → in 1 year, and software unsupported in 1 year. There is no bar; with one the text was truncated in a 260 px tile.
+  - **Tooltip:** every checkpoint (hardware / OS / software counts), the next item to lose support, out-of-warranty count, uncatalogued applications and the hardware-estimate caveat.
+  - **Click:** `onOpenVendorSupport` → App `handleOpenVendorSupport` sets `vendorSupportFocus` and switches to the tab. VendorSupport's new `initialDiagramId` fills the (now controlled) search box with the flow name and expands its row (`expandedRowKeys` is controlled too). The focus clears when the user leaves the tab.
+  - New sort "Vendor support (most unsupported first)", KPI "Flows on unsupported tech" (7-column KPI grid), and a legend entry in "How are tiles rated?".
+- **Support counts in the overall tile rating** (same rule: Critical = 2+ red measures; Needs attention = 1 red or 2+ amber). Measured before and after: critical 28 → 29, needs attention 50 → 65, healthy 26 → 10, no data 6. Mostly because 90 flows already have some unsupported servers.
+- **Verified:**
+  - Browser: the KPI reads 100 flows; the tooltip renders; a click opened Vendor Support filtered to Repair Order Completion with its row expanded; all 100 Support rows fit (no truncation).
+  - `tsc` 0 errors.
+- **Fix:** the Vendor Support tab didn't scroll; it was the root div with `minHeight: 100%`. It now has `height: 100%` and `overflowY: auto`, like ExecutiveDashboard. Verified: 3420 px of content in an 810 px pane scrolls to the bottom.
+- Not committed.
+
 ### 2026-11-28 (3) — Pushed to main
 - Committed `1a8ee40` (Jira rollups per flow + vendor support lifecycle; the two 2026-11-28 entries below are now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m21s; live `/api/health` returns version `1a8ee40`.
 - Checked on Azure:
