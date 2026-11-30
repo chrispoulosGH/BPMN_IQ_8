@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { App as AntApp, Alert, AutoComplete, Button, Empty, Input, Popconfirm, Spin, Select, Switch, Tag, Tooltip, Typography } from 'antd';
-import { ClearOutlined, CloseOutlined, FolderOpenOutlined, PartitionOutlined, SearchOutlined } from '@ant-design/icons';
+import { ClearOutlined, CloseOutlined, FolderOpenOutlined, LeftOutlined, PartitionOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { FlowAttention } from './AttentionChips';
 import type { DiagramMeta, FactoryNeighborhoodSummary } from '../types';
 import { deleteDiagramWithComponent, getCanonicalTypes, getDashboardValueStreamRelationships, getDiagramsForNeighborhood } from '../api';
@@ -10,6 +10,47 @@ import { LEVEL_LABEL, loadFlowHealth, type FlowHealthIndex } from '../utils/flow
 const { Text } = Typography;
 
 // Attention chips on the tiles: components/AttentionChips.tsx (same ratings as the Dashboard).
+
+// ─── Collapsible columns ───
+// Each column (search criteria, result tiles) folds to a thin strip with a
+// ">" to reopen it. Remembered per browser; the host sizes itself from
+// onColumnsChange so the canvas gets the freed space.
+export interface DiagramBrowserColumns { criteria: boolean; results: boolean }
+const COLUMNS_KEY = 'bpmniq_diagram_columns';
+export const COLLAPSED_STRIP_PX = 34;
+function readColumns(): DiagramBrowserColumns {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLUMNS_KEY) || 'null');
+    if (v && typeof v === 'object') return { criteria: v.criteria !== false, results: v.results !== false };
+  } catch { /* storage unavailable */ }
+  return { criteria: true, results: true };
+}
+/** Width the browser needs for a given open/closed combination (px), or null = default sizing. */
+export function diagramBrowserWidth(cols: DiagramBrowserColumns): number | null {
+  if (cols.criteria && cols.results) return null;
+  if (cols.criteria) return 260 + COLLAPSED_STRIP_PX;
+  if (cols.results) return COLLAPSED_STRIP_PX + 380;
+  return COLLAPSED_STRIP_PX * 2;
+}
+
+function CollapsedStrip({ label, onExpand }: { label: string; onExpand: () => void }) {
+  return (
+    <div className="flex h-full min-h-0 shrink-0 flex-col items-center border-r border-slate-300 bg-slate-50 pt-2" style={{ width: COLLAPSED_STRIP_PX }}>
+      <Tooltip title={`Expand ${label}`} placement="right">
+        <Button size="small" type="text" icon={<RightOutlined />} onClick={onExpand} aria-label={`Expand ${label}`} />
+      </Tooltip>
+      <button
+        type="button"
+        onClick={onExpand}
+        className="mt-3 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-slate-600 hover:text-blue-700"
+        style={{ writingMode: 'vertical-rl', whiteSpace: 'nowrap' }}
+        title={`Expand ${label}`}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
 
 interface FilterDefinition {
   key: string;
@@ -158,9 +199,11 @@ interface DiagramBrowserProps {
   // Fired on every keystroke in the type-ahead box, so the parent can
   // highlight the same text on the open diagram.
   onQuickSearchChange?: (term: string) => void;
+  /** Which columns are open; called on mount and on every collapse/expand. */
+  onColumnsChange?: (columns: DiagramBrowserColumns) => void;
 }
 
-export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggleDiagram, externalFilterRequest = null, onSearchChanged, onDiagramDeleted, onQuickSearchChange }: DiagramBrowserProps) {
+export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggleDiagram, externalFilterRequest = null, onSearchChanged, onDiagramDeleted, onQuickSearchChange, onColumnsChange }: DiagramBrowserProps) {
   const { message } = AntApp.useApp();
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [selectedFrameworks, setSelectedFrameworks] = useState<string[]>([]);
@@ -171,6 +214,14 @@ export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggl
   const [diagrams, setDiagrams] = useState<DiagramMeta[]>([]);
   const [health, setHealth] = useState<FlowHealthIndex | null>(null);
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [columns, setColumns] = useState<DiagramBrowserColumns>(readColumns);
+  const onColumnsChangeRef = useRef(onColumnsChange);
+  onColumnsChangeRef.current = onColumnsChange;
+  useEffect(() => {
+    try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(columns)); } catch { /* storage unavailable */ }
+    onColumnsChangeRef.current?.(columns);
+  }, [columns]);
+  const setColumn = (key: keyof DiagramBrowserColumns, open: boolean) => setColumns((c) => ({ ...c, [key]: open }));
   useEffect(() => {
     let live = true;
     loadFlowHealth().then((h) => { if (live) setHealth(h); }).catch(() => {});
@@ -479,10 +530,16 @@ export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggl
   return (
     <div className="diagram-search-panel flex h-full min-h-0 flex-row border-r border-slate-300">
       {/* Left column: search criteria. Scrolls on its own so a long facet list
-          never pushes the results column down. */}
+          never pushes the results column down. Collapsible to a strip. */}
+      {!columns.criteria ? (
+        <CollapsedStrip label={hasActiveCriteria ? 'Diagram Search (filtered)' : 'Diagram Search'} onExpand={() => setColumn('criteria', true)} />
+      ) : (
       <div className="w-[260px] shrink-0 min-h-0 overflow-y-auto border-r border-slate-300">
       <div className="diagram-search-card m-3 px-4 py-3">
         <div className="mb-3 flex items-center gap-2">
+          <Tooltip title="Collapse Diagram Search">
+            <Button size="small" type="text" icon={<LeftOutlined />} className="-ml-2" onClick={() => setColumn('criteria', false)} aria-label="Collapse Diagram Search" />
+          </Tooltip>
           <FolderOpenOutlined className="text-blue-700" />
           <Text strong className="whitespace-nowrap font-semibold text-slate-700">Diagram Search</Text>
           <Tooltip title="Clear all filters">
@@ -549,10 +606,18 @@ export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggl
       </div>
       </div>
 
-      {/* Right column: search results. */}
+      )}
+
+      {/* Right column: search results. Collapsible to a strip. */}
+      {!columns.results ? (
+        <CollapsedStrip label={`Process flows (${shownDiagrams.length})`} onExpand={() => setColumn('results', true)} />
+      ) : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <Text className="text-xs text-slate-600">
+          <Tooltip title="Collapse the process flow tiles">
+            <Button size="small" type="text" icon={<LeftOutlined />} className="-ml-1 shrink-0" onClick={() => setColumn('results', false)} aria-label="Collapse the process flow tiles" />
+          </Tooltip>
+          <Text className="mr-auto text-xs text-slate-600">
             {attentionOnly
               ? `${shownDiagrams.length} of ${searchedDiagrams.length} business process flows need attention`
               : quickSearchTerm
@@ -658,6 +723,7 @@ export default function DiagramBrowser({ frameworks, selectedDiagramIds, onToggl
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }

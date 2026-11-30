@@ -10,6 +10,15 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (9) — Collapsible Diagram Search and process flow tile columns
+- [DiagramBrowser.tsx](client/src/components/DiagramBrowser.tsx): each column has a "<" (LeftOutlined) button in its header.
+  - Collapsing folds it into a 34 px `CollapsedStrip` with ">" (RightOutlined) and a vertical label, which also expands. The labels are "Diagram Search" ("(filtered)" when criteria are set) and "Process flows (N)".
+  - State `{criteria, results}` is kept in localStorage `bpmniq_diagram_columns` and reported via the new `onColumnsChange`.
+  - Exported `diagramBrowserWidth(cols)`: both open = null (default w-1/2, 560–640 px); criteria only 294; results only 414; both collapsed 68.
+- App.tsx keeps `diagramColumns` and sizes the DiagramBrowser host from it, so the canvas gets the freed space.
+- **Verified in the browser:** canvas width 868 → 1094 (criteria collapsed) → 1440 px (both); the state survives a reload (2 strips); re-expanding restores 110 tiles; screenshots checked. `tsc` 0 errors.
+- Not committed.
+
 ### 2026-11-30 (8) — Pushed to main
 - Committed `1a209fc` (Ask BIQ attention indicators + vendor support in `get_flow`; the 2026-11-30 (7) entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m10s; live `/api/health` returns version `1a209fc`.
 - Checked on Azure:

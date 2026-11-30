@@ -81,7 +81,7 @@ import ExecutiveDashboard from './components/ExecutiveDashboard';
 import BusinessMetrics from './components/BusinessMetrics';
 import VendorSupport from './components/VendorSupport';
 import QuantitativeModeling from './components/QuantitativeModeling';
-import DiagramBrowser from './components/DiagramBrowser';
+import DiagramBrowser, { diagramBrowserWidth, type DiagramBrowserColumns } from './components/DiagramBrowser';
 import NewDiagramDialog from './components/NewDiagramDialog';
 import SystemComponentsImportButton from './components/SystemComponentsImportButton';
 import AppMatchModal, { computeAppMatches, type AppMatchResult } from './components/AppMatchModal';
@@ -559,6 +559,9 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
   // radarDomainFocus in ProcessChangeRadar when both are set.
   const [radarDiagramFocus, setRadarDiagramFocus] = useState<string | null>(null);
   const [vendorSupportFocus, setVendorSupportFocus] = useState<string | null>(null);
+  // Diagram Search / process flow tile columns: collapsed ones shrink the host so the canvas gets the room.
+  const [diagramColumns, setDiagramColumns] = useState<DiagramBrowserColumns>({ criteria: true, results: true });
+  const diagramBrowserPx = diagramBrowserWidth(diagramColumns);
   // Which sub-tab of the "Process Changes" outer tab is showing.
   const [processChangeSubTab, setProcessChangeSubTab] = useState<'heatMap' | 'radar'>('heatMap');
   // Business Processes tab: modeled diagrams vs. processes discovered from traces.
@@ -3306,8 +3309,12 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
 
                     <div className="flex-1 min-h-0 min-w-0 relative">
                       <div className="flex h-full min-h-0">
-                        <div className="w-1/2 min-w-[560px] max-w-[640px] min-h-0">
+                        <div
+                          className={diagramBrowserPx === null ? 'w-1/2 min-w-[560px] max-w-[640px] min-h-0' : 'shrink-0 min-h-0'}
+                          style={diagramBrowserPx === null ? undefined : { width: diagramBrowserPx }}
+                        >
                           <DiagramBrowser
+                            onColumnsChange={setDiagramColumns}
                             frameworks={neighborhoodTabs}
                             selectedDiagramIds={selectedDiagramIds}
                             externalFilterRequest={diagramBrowserFilterRequest}
