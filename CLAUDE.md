@@ -10,6 +10,10 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (2) — Pushed to main
+- Committed `050a19a` (vendor support in Ask BIQ's `flow_scorecards`; the 2026-11-30 entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m31s; live `/api/health` returns version `050a19a`.
+- Checked on Azure: Ask BIQ ranked Special Finance Processing (30%), Finance Contract Funding (26%, 18 servers) and Daily Production Scheduling (26%) via `flow_scorecards`, the same as local. The test conversation was deleted afterwards.
+
 ### 2026-11-30 — Vendor support in Ask BIQ's flow_scorecards tool
 - `flow_scorecards` ([tools.js](server/services/assistant/tools.js)) now also fetches `/support-lifecycle/flows` best-effort, in parallel; if it fails, each flow gets `vendorSupport: {unavailable: true}`.
   - Each flow gains `vendorSupport`: rating; servers and software installs; checkpoints now / +1 / +2 / +3 years (servers unsupported and %, hardware / OS, software unsupported and %); out of warranty now; next loss; uncatalogued applications. A flow without catalogued infrastructure gets "no data" plus a note.
