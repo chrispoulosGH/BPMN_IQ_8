@@ -3362,6 +3362,7 @@ function AuthenticatedApp({ user, onLogout }: { user: { _id: string; userId: str
                           <BpmnEditor
                             ref={editorRef}
                             searchHighlightTerm={diagramSearchTerm}
+                            onOpenVendorSupport={(id) => handleOpenVendorSupport({ diagramId: id })}
                             xml={currentXml}
                             importTrigger={importTrigger}
                             onXmlChange={handleXmlChange}

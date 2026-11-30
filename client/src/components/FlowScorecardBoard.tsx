@@ -4,56 +4,15 @@ import { Alert, Button, Empty, Input, Segmented, Select, Spin, Tooltip, Typograp
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { getFlowScorecards, getProcessChangeRadar, getVendorSupport, type SupportFlow } from '../api';
 import type { FlowScorecard } from '../types';
-import { computeFlowExposure, normalizeDomainLabel, RAG_COLOR, type FlowExposure } from '../utils/domainExposure';
+import { computeFlowExposure, normalizeDomainLabel, type FlowExposure } from '../utils/domainExposure';
+import { defectLevel, LEVEL_COLOR, LEVEL_LABEL, LEVEL_RANK, overallLevel, securityLevel, soxLevel, supportLevel, worstLevel as worst, type Level } from '../utils/flowHealth';
 
 const { Title, Text } = Typography;
 
-type Level = 'red' | 'amber' | 'green' | 'none';
-const LEVEL_COLOR: Record<Level, string> = { ...RAG_COLOR, none: '#d9d9d9' };
-const LEVEL_RANK: Record<Level, number> = { red: 0, amber: 1, green: 2, none: 3 };
-const LEVEL_LABEL: Record<Level, string> = { red: 'Critical', amber: 'Needs attention', green: 'Healthy', none: 'No data' };
-
-// ─── Per-measure status rules (also shown in the legend) ───
+// Rating rules are shared with the search tiles (utils/flowHealth.ts).
 function changeLevel(exposure: FlowExposure | undefined, radarAvailable: boolean): Level {
   if (!radarAvailable || !exposure || !exposure.issueCount) return 'none';
   return exposure.rag;
-}
-// Vendor support uses the Vendor Support tab's own flow rating (supportLifecycle.js):
-// red = 25%+ of servers or 10%+ of software unsupported now; amber = anything
-// unsupported now, or red levels within 12 months.
-function supportLevel(support: SupportFlow | undefined): Level {
-  if (!support || support.rating === 'no data') return 'none';
-  return support.rating;
-}
-function soxLevel(sox: FlowScorecard['sox']): Level {
-  if (!sox.inScope) return 'none';
-  if ((sox.compliancePct ?? 100) < 75 || sox.bySeverity.High >= 3) return 'red';
-  if (sox.openDeviations > 0) return 'amber';
-  return 'green';
-}
-function securityLevel(security: FlowScorecard['security']): Level {
-  if (!security) return 'none';
-  if (security.probability >= 25) return 'red';
-  if (security.probability >= 15) return 'amber';
-  return 'green';
-}
-function defectLevel(defect: FlowScorecard['defect']): Level {
-  if (!defect) return 'none';
-  if (defect.probability >= 15) return 'red';
-  if (defect.probability >= 10) return 'amber';
-  return 'green';
-}
-const worst = (levels: Level[]): Level => levels.reduce((w, l) => (LEVEL_RANK[l] < LEVEL_RANK[w] ? l : w), 'none' as Level);
-// Overall tile health: a composite, not simply the worst measure — each
-// measure flags 10–30% of flows red on its own, so "worst of four" would
-// call most flows critical. Critical = 2+ measures red; Needs attention =
-// one red or 2+ amber; Healthy = otherwise (No data if nothing is rated).
-function overallLevel(levels: Level[]): Level {
-  const red = levels.filter((l) => l === 'red').length;
-  const amber = levels.filter((l) => l === 'amber').length;
-  if (red >= 2) return 'red';
-  if (red === 1 || amber >= 2) return 'amber';
-  return levels.some((l) => l !== 'none') ? 'green' : 'none';
 }
 
 const money = (n: number) => {

@@ -813,6 +813,24 @@ export const getApiSequence = (diagramId: string): Promise<ApiSequenceResponse> 
 export const getProcessChangeRadar = (): Promise<ProcessChangeRadarResponse> =>
   api.get('/process-change-radar').then((r) => r.data);
 
+// Jira work rolled up per flow (server/services/jiraFlowAggregates.js; same
+// jeopardy rules as the Heat Map). Cached 2 minutes on the server.
+export interface JiraFlowAggregate {
+  diagramId: string; name: string; domain: string;
+  issueCount: number;
+  storyPoints: { total: number; onTrack: number; dueSoon7: number; overdue: number; devDays: number; unestimatedIssues: number };
+  late: { issues: number; points: number; maxDaysOverdue: number; avgDaysOverdue: number; oldest: { key: string; summary: string; dueDate: string; daysOverdue: number; assignee: string | null } | null };
+  dueSoon7: { issues: number; points: number };
+  userStories: { issues: number; points: number; lateIssues: number; latePoints: number };
+  noDueDate: number;
+  jeopardyRatio: number;
+  latePointsPct: number;
+  rag: 'red' | 'amber' | 'green';
+  nearestDue: string | null;
+}
+export const getJiraFlowAggregates = (): Promise<{ configured: boolean; generatedAt: string; flows: JiraFlowAggregate[] }> =>
+  api.get('/process-change-radar/flow-aggregates').then((r) => r.data);
+
 // Upserted by ProcessChangeHeatMap.tsx every time it loads — see
 // server/models/ProcessChangeSnapshot.js for why this posts the already-
 // computed rollup rather than asking the server to re-derive it.
@@ -990,6 +1008,21 @@ export const getVendorSupport = (params: { diagramId?: string; drivers?: boolean
   api.get('/support-lifecycle/flows', { params: { ...params, drivers: params.drivers ? 1 : undefined } }).then((r) => r.data as SupportResponse);
 export const getVendorSupportAssets = (diagramId: string, years = 3): Promise<{ name: string; asOf: string; horizon: string; count: number; assets: SupportAsset[] }> =>
   api.get(`/support-lifecycle/flows/${encodeURIComponent(diagramId)}/assets`, { params: { years } }).then((r) => r.data);
+export interface SupportSummary {
+  totals: SupportTotals; checkpoints: SupportCheckpoint[]; rating: SupportRating;
+  nextLoss: SupportFlow['nextLoss']; drivers: SupportDriver[];
+}
+export interface SupportApplicationSummary extends Partial<SupportSummary> {
+  acronym: string; appIds?: string[]; name?: string; catalogued: boolean; rating: SupportRating;
+}
+export interface DiagramSupportResponse {
+  diagramId: string; name: string; asOf: string; ratingRule: string;
+  flow: SupportSummary & { uncataloguedApplications: string[] };
+  /** Keyed by lower-cased application acronym (as task application rows name them). */
+  byApplication: Record<string, SupportApplicationSummary>;
+}
+export const getDiagramVendorSupport = (diagramId: string): Promise<DiagramSupportResponse> =>
+  api.get(`/support-lifecycle/diagram/${encodeURIComponent(diagramId)}`).then((r) => r.data as DiagramSupportResponse);
 export const getVendorSupportProducts = (): Promise<SupportProduct[]> =>
   api.get('/support-lifecycle/products').then((r) => r.data as SupportProduct[]);
 export const setVendorSupportOverride = (key: string, date: string | null, note?: string): Promise<{ success: boolean }> =>

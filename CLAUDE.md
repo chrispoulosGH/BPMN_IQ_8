@@ -10,6 +10,49 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (5) — Title banner scales with the diagram; vendor support chip under the title
+- At the user's request ([BpmnEditor.tsx](client/src/components/BpmnEditor.tsx)):
+  - **The title banner now scales with the canvas zoom.** Single and composite banners use `titleBannerTransform(scale)` = `translate(0,-100%) scale(s)`, origin left bottom, so they are pinned at the anchor above the first lane.
+  - `titleScreenPos` and section positions carry `scale` (viewbox.scale), and `TITLE_SCREEN_GAP_PX` is multiplied by it.
+  - Before, the banner moved with the diagram but kept a fixed screen size.
+- **The vendor support chip now sits on its own line under the title and breadcrumb, inside the banner** (in-flow, inline-flex, light rating background), not in the top-left corner row. The SOX badge keeps the top-left corner (`renderDiagramCornerBadges` now holds only SOX); Jira keeps the top-right corner.
+- **Verified in the browser** on Warranty Product Presentation & Recommendation: after Ctrl+wheel zoom, the banner and the task boxes both grew 1.82× (525 → 957 px vs 110 → 200 px), the chip is below the title, and screenshots were checked. `tsc` 0 errors.
+- Not committed (together with the tile indicators and canvas vendor support entries below).
+
+### 2026-11-30 (4) — Attention indicators on the Business Processes search tiles
+- **New [utils/flowHealth.ts](client/src/utils/flowHealth.ts):** the per-flow rating rules (`soxLevel`, `securityLevel`, `defectLevel`, `supportLevel`, `overallLevel`, `worstLevel`, `LEVEL_*`), moved out of FlowScorecardBoard, which now imports them; only its radar-based `changeLevel` stays local.
+  - `loadFlowHealth()` fetches scorecards, Jira `/flow-aggregates` (rag = Heat Map rules) and vendor support in parallel, each best-effort. It builds `byId` (levels, overall, raw data) and is shared and cached for 2 minutes on the client.
+  - New `getJiraFlowAggregates` and `JiraFlowAggregate` in api.ts.
+- **[DiagramBrowser.tsx](client/src/components/DiagramBrowser.tsx) tiles:**
+  - A "Critical" / "Needs attention" tag after the status tag.
+  - A chip row (`FlowAttention` / `AttentionChip`) with **only the red/amber measures**, each with icon + word + value and a tooltip:
+    - `SOX ⚠n` (or compliance %);
+    - `Jira n late` (or due soon);
+    - `Security n%`;
+    - `Defect n%`;
+    - `Support n%` (or "in 1y").
+  - A "Needs attention" switch in the results header filters the tiles (`shownDiagrams`, display only, like the type-ahead, so the canvas is never cleared) and changes the count text.
+- **Verified in the browser:**
+  - 110 tiles; chips: SOX 73, Jira 62, Support 100, Security 43, Defect 26.
+  - Overall 29 Critical / 65 Needs attention / 16 none, the **same as the Dashboard** (29/65).
+  - The switch shows "94 of 110 … need attention"; screenshot checked.
+  - `tsc` 0 errors.
+- Not committed (together with the canvas vendor support entry below).
+
+### 2026-11-30 (3) — Vendor support on the Business Processes diagram canvas
+- **Server:** `diagramSupport(diagramId)` in [supportLifecycle.js](server/services/supportLifecycle.js) and `GET /api/support-lifecycle/diagram/:diagramId`.
+  - Returns the flow summary (totals, checkpoints now / +1 / +2 / +3 years, rating, next loss, top 6 drivers, uncatalogued applications).
+  - Plus `byApplication` keyed by lower-cased acronym (what task application rows show), each with the same summary; an uncatalogued application gets `{catalogued: false, rating: 'no data'}`.
+  - Verified on Special Finance Processing: CREDIT-DECIDE 29.7% → 40.5% / 50.8%, matching `/flows`.
+- **[BpmnEditor.tsx](client/src/components/BpmnEditor.tsx):** new props `showVendorSupport` (defaults to `showSoxControls`, which defaults to `showProperties`) and `onOpenVendorSupport(diagramId)`.
+  - Data is loaded per diagram on screen like SOX (`supportByDiagram`), with sections on a composite canvas resolved via `soxDiagramIdForElement`. Application rows redraw when it arrives.
+  - **Application rows:** a chip with a server-with-slash icon and the % of servers unsupported now ("1y" if nothing yet), shown **only for red/amber apps** to keep rows quiet. Tooltip: `supportSummaryTitle`. A click bubbles to the row, so the app card opens.
+  - **App card:** a "Vendor support" section (rating tag; servers / software; checkpoint table with hardware / OS on hover; next loss; up to 5 products losing support within 3 years; estimate caveat), from `SelectedApplication.vendorSupport` captured at click.
+  - **Title banner:** badge "30% srv now · 41% / 51% sw in 1y", coloured by rating, with a full tooltip. Clicking it opens the Vendor Support tab on the flow (App passes `handleOpenVendorSupport` to the Business Processes editor).
+  - The SOX and support badges now share one top-left row (`renderDiagramCornerBadges`; the SOX badge lost its own absolute positioning). Placement history: bottom-right covered the breadcrumb; top-right of centre hit "Add Note" and the properties panel.
+- **Verified in the browser** on Special Finance Processing and Daily Production Scheduling: badge text, 6 CREDIT-DECIDE row chips at 30%, the card section, title badge → Vendor Support filtered to the flow, and badge placement screenshots. `tsc` 0 errors.
+- Not committed.
+
 ### 2026-11-30 (2) — Pushed to main
 - Committed `050a19a` (vendor support in Ask BIQ's `flow_scorecards`; the 2026-11-30 entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m31s; live `/api/health` returns version `050a19a`.
 - Checked on Azure: Ask BIQ ranked Special Finance Processing (30%), Finance Contract Funding (26%, 18 servers) and Daily Production Scheduling (26%) via `flow_scorecards`, the same as local. The test conversation was deleted afterwards.

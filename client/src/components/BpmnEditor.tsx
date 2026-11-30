@@ -7,7 +7,7 @@ import {
 } from 'bpmn-js-properties-panel';
 import { Modal } from 'antd';
 import dayjs from 'dayjs';
-import { getTaskNames, getServers, getDatabases, getApplicationReferenceForNeighborhood, getSystemComponentLinkedTypes, getSystemComponentRecordsLinkedToApplication, getDiagramNotes, saveDiagramNotes, getDiagramSoxControls, getSoxControl } from '../api';
+import { getTaskNames, getServers, getDatabases, getApplicationReferenceForNeighborhood, getSystemComponentLinkedTypes, getSystemComponentRecordsLinkedToApplication, getDiagramNotes, saveDiagramNotes, getDiagramSoxControls, getDiagramVendorSupport, type DiagramSupportResponse, type SupportApplicationSummary, type SupportRating, getSoxControl } from '../api';
 import type { LinkedSystemComponentRecord } from '../api';
 import type { ApplicationItem, CapabilityMatch, DiagramNote, DiagramNoteHistoryEntry, DiagramSoxControls, SoxControl, SoxDeviation } from '../types';
 import bpmniqModdle from '../bpmniq-moddle.json';
@@ -142,6 +142,10 @@ interface BpmnEditorProps {
   // sticky notes. Defaults to showProperties, since the details render in
   // the properties column.
   showSoxControls?: boolean;
+  /** Vendor support badges (application rows, title banner, app card). Defaults to showSoxControls. */
+  showVendorSupport?: boolean;
+  /** Title-banner vendor support badge click: open the Vendor Support tab on this flow. */
+  onOpenVendorSupport?: (diagramId: string) => void;
   // Diagrams tab type-ahead text: tasks, application rows and the title /
   // breadcrumb text containing it (case-insensitive) are highlighted.
   searchHighlightTerm?: string;
@@ -154,6 +158,31 @@ interface SelectedApplication {
   taskId: string;
   usedByTasks?: string[];
   soxControls?: SoxControl[];
+  vendorSupport?: SupportApplicationSummary | null;
+}
+
+// Vendor support (Vendor Support tab ratings): colors and short labels.
+const SUPPORT_COLOR: Record<SupportRating, string> = { red: '#cf1322', amber: '#d48806', green: '#389e0d', 'no data': '#8c8c8c' };
+const SUPPORT_BG: Record<SupportRating, string> = { red: '#fff1f0', amber: '#fffbe6', green: '#f6ffed', 'no data': '#fafafa' };
+const SUPPORT_BORDER: Record<SupportRating, string> = { red: '#ffa39e', amber: '#ffe58f', green: '#b7eb8f', 'no data': '#d9d9d9' };
+const SUPPORT_LABEL: Record<SupportRating, string> = { red: 'Critical', amber: 'Needs attention', green: 'Supported', 'no data': 'No data' };
+// A server with a slash: "out of vendor support".
+const SUPPORT_ICON_SVG = (size: number, color: string) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><line x1="7" y1="7.5" x2="7.01" y2="7.5"/><line x1="7" y1="16.5" x2="7.01" y2="16.5"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
+const pctText = (n?: number) => `${Math.round(n || 0)}%`;
+function supportSummaryTitle(s: SupportApplicationSummary | DiagramSupportResponse['flow'], heading: string): string {
+  const now = s.checkpoints?.[0];
+  const y1 = s.checkpoints?.[1];
+  const y3 = s.checkpoints?.[3];
+  if (!now || !s.totals) return `${heading}: no catalogued servers or software`;
+  return [
+    `${heading}: ${SUPPORT_LABEL[s.rating as SupportRating]}`,
+    `${s.totals.servers} servers · ${s.totals.software} software installs`,
+    `Now: ${now.serversAffected} servers (${pctText(now.serversPct)}) · ${now.software} software (${pctText(now.softwarePct)}) unsupported`,
+    y1 ? `In 1 year: ${pctText(y1.serversPct)} servers · ${pctText(y1.softwarePct)} software` : null,
+    y3 ? `In 3 years: ${pctText(y3.serversPct)} servers · ${pctText(y3.softwarePct)} software` : null,
+    s.nextLoss ? `Next to lose support: ${s.nextLoss.product} ${s.nextLoss.version} on ${s.nextLoss.date}` : null,
+    'Hardware dates are estimates unless an administrator entered the vendor date.',
+  ].filter(Boolean).join('\n');
 }
 
 // Catalog fields shown on the application details card, in display order.
@@ -330,6 +359,13 @@ const VALID_TASK_TEXT_BLUE = '#1677ff';
 // constant regardless of zoom), between a title banner's bottom edge and the
 // top of the diagram content (its first swim lane) it sits above.
 const TITLE_SCREEN_GAP_PX = 10;
+// The title banner scales with the canvas zoom, pinned at its bottom-left
+// corner (the anchor just above the first lane), so it grows and shrinks
+// with the diagram instead of staying a fixed screen size.
+function titleBannerTransform(scale?: number): { transform: string; transformOrigin: string } {
+  const s = scale && Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return { transform: `translate(0, -100%) scale(${s})`, transformOrigin: 'left bottom' };
+}
 // Minimum diagram-space distance a start event's left edge must keep from
 // its lane's left edge, so it doesn't sit on top of the lane's rotated
 // actor-name label (matches server/lib/bpmnXmlBuilder.js's
@@ -358,7 +394,7 @@ function splitStoredApplicationNames(value: string): string[] {
 }
 
 const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
-  ({ xml, importTrigger, onXmlChange, onDirty, showProperties = true, allApplicationNames = [], allApplications = [], allBusinessFlowNames = [], allTaskNames = [], allActorNames = [], diagramName, diagramStatus, canEditDiagramName = false, isInFactory, isAlreadyLoaded, readOnly, onNavigateToFactory, onApplicationLinkClick, onTaskSelect, selectedCapability, isCapabilityAssigned = false, onCapabilityAssignToggle, onCapabilityViewInCatalog, onCapabilityBack, onAddToFactory, onDeleteAndReload, onSaveAsNew, onDiagramNameClick, onViewBusinessFlowComponent, onNewDiagram, onDiagramNameChange, diagramBreadcrumb, diagramId, currentUserId, sectionTitles, impactByDiagramId, impactByApplicationName, onImpactIndicatorClick, optimizerFindingByTaskName, onOptimizerFindingClick, showSoxControls, searchHighlightTerm }, ref) => {
+  ({ xml, importTrigger, onXmlChange, onDirty, showProperties = true, allApplicationNames = [], allApplications = [], allBusinessFlowNames = [], allTaskNames = [], allActorNames = [], diagramName, diagramStatus, canEditDiagramName = false, isInFactory, isAlreadyLoaded, readOnly, onNavigateToFactory, onApplicationLinkClick, onTaskSelect, selectedCapability, isCapabilityAssigned = false, onCapabilityAssignToggle, onCapabilityViewInCatalog, onCapabilityBack, onAddToFactory, onDeleteAndReload, onSaveAsNew, onDiagramNameClick, onViewBusinessFlowComponent, onNewDiagram, onDiagramNameChange, diagramBreadcrumb, diagramId, currentUserId, sectionTitles, impactByDiagramId, impactByApplicationName, onImpactIndicatorClick, optimizerFindingByTaskName, onOptimizerFindingClick, showSoxControls, showVendorSupport, onOpenVendorSupport, searchHighlightTerm }, ref) => {
     const searchTerm = String(searchHighlightTerm || '').trim().toLowerCase();
     const searchTermRef = useRef(searchTerm);
     searchTermRef.current = searchTerm;
@@ -417,13 +453,13 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
     // viewbox (recomputed on pan/zoom/edit — see computeTitleAnchor/
     // updateTitleScreenPosition below).
     const titleAnchorRef = useRef<{ x: number; y: number } | null>(null);
-    const [titleScreenPos, setTitleScreenPos] = useState<{ left: number; top: number } | null>(null);
+    const [titleScreenPos, setTitleScreenPos] = useState<{ left: number; top: number; scale: number } | null>(null);
     // Composite (stacked) canvas mode: one anchor/position per section
     // instead of the single titleAnchorRef/titleScreenPos above — see
     // computeSectionAnchors/updateSectionScreenPositions and the
     // sectionTitles prop.
     const sectionAnchorsRef = useRef<Array<{ x: number; y: number; name: string; breadcrumb?: string }>>([]);
-    const [sectionScreenPositions, setSectionScreenPositions] = useState<Array<{ left: number; top: number; name: string; breadcrumb?: string }>>([]);
+    const [sectionScreenPositions, setSectionScreenPositions] = useState<Array<{ left: number; top: number; scale?: number; name: string; breadcrumb?: string }>>([]);
     // Sticky notes (Diagrams tab) — keyed by the Diagram _id they're pinned
     // to, so both single-diagram and composite (stacked) canvases share the
     // same storage/rendering path. See DiagramNote in types.ts for why
@@ -567,6 +603,41 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
         toLoad.forEach((id) => { if (!soxByDiagramRef.current[id]) loadedSoxDiagramIdsRef.current.delete(id); });
       };
     }, [diagramId, sectionTitles, soxEnabled]);
+
+    // ─── Vendor support ─────────────────────────────────────────────────
+    // Per diagram on screen, like SOX: the flow summary for the title banner
+    // and a per-application breakdown for the application rows and card.
+    const supportEnabled = showVendorSupport ?? soxEnabled;
+    const supportEnabledRef = useRef(supportEnabled);
+    supportEnabledRef.current = supportEnabled;
+    const [supportByDiagram, setSupportByDiagram] = useState<Record<string, DiagramSupportResponse>>({});
+    const supportByDiagramRef = useRef<Record<string, DiagramSupportResponse>>({});
+    supportByDiagramRef.current = supportByDiagram;
+    const loadedSupportDiagramIdsRef = useRef<Set<string>>(new Set());
+    const onOpenVendorSupportRef = useRef(onOpenVendorSupport);
+    onOpenVendorSupportRef.current = onOpenVendorSupport;
+    useEffect(() => {
+      if (!supportEnabled) return;
+      const ids = sectionTitles?.length
+        ? Array.from(new Set(sectionTitles.map((section) => section.diagramId).filter((id): id is string => Boolean(id))))
+        : (diagramId ? [diagramId] : []);
+      const toLoad = ids.filter((id) => !loadedSupportDiagramIdsRef.current.has(id));
+      if (!toLoad.length) return;
+      toLoad.forEach((id) => loadedSupportDiagramIdsRef.current.add(id));
+      let cancelled = false;
+      Promise.all(toLoad.map((id) => getDiagramVendorSupport(id).catch(() => null))).then((results) => {
+        if (cancelled) return;
+        setSupportByDiagram((current) => {
+          const next = { ...current };
+          toLoad.forEach((id, index) => { if (results[index]) next[id] = results[index] as DiagramSupportResponse; });
+          return next;
+        });
+      });
+      return () => {
+        cancelled = true;
+        toLoad.forEach((id) => { if (!supportByDiagramRef.current[id]) loadedSupportDiagramIdsRef.current.delete(id); });
+      };
+    }, [diagramId, sectionTitles, supportEnabled]);
 
     // Close the details panel when the canvas switches to a different diagram.
     useEffect(() => { setSoxPanel(null); }, [diagramId]);
@@ -1041,6 +1112,12 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
         const id = soxDiagramIdForElement(el.id);
         return id ? soxByDiagramRef.current[id] || null : null;
       }
+      function supportForApp(el: any, appName: string): SupportApplicationSummary | null {
+        if (!supportEnabledRef.current) return null;
+        const id = soxDiagramIdForElement(el.id);
+        const data = id ? supportByDiagramRef.current[id] : null;
+        return data?.byApplication[String(appName || '').trim().toLowerCase()] || null;
+      }
 
       /** Write app names into a task's extensionElements (mutates businessObject) */
       function setTaskApps(bo: any, appNames: string[], m: any) {
@@ -1204,6 +1281,7 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
                 taskId: el.id,
                 usedByTasks,
                 soxControls: appSox,
+                vendorSupport: supportForApp(el, appName),
               });
             });
             row.addEventListener('contextmenu', (e) => {
@@ -1236,6 +1314,20 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
                 openSoxPanelRef.current(displayName, 'Application · IT general controls', appSox);
               });
               row.appendChild(shield);
+            }
+            // Vendor support: only when the app needs attention (amber/red), to keep rows quiet.
+            const appSupport = supportForApp(el, appName);
+            if (appSupport && (appSupport.rating === 'red' || appSupport.rating === 'amber') && appSupport.checkpoints) {
+              const rating = appSupport.rating as SupportRating;
+              const now = appSupport.checkpoints[0];
+              const chip = document.createElement('span');
+              chip.innerHTML = SUPPORT_ICON_SVG(10, SUPPORT_COLOR[rating]);
+              chip.title = `${supportSummaryTitle(appSupport, `Vendor support · ${displayName}`)}\nClick for details`;
+              chip.style.cssText = `display:inline-flex;align-items:center;gap:2px;padding:0 4px 0 3px;height:14px;border-radius:7px;background:${SUPPORT_BG[rating]};border:1px solid ${SUPPORT_BORDER[rating]};color:${SUPPORT_COLOR[rating]};font-size:9px;font-weight:700;line-height:1;flex-shrink:0;cursor:pointer;`;
+              const chipText = document.createElement('span');
+              chipText.textContent = now.serversAffected || now.software ? pctText(now.serversPct) : '1y';
+              chip.appendChild(chipText);
+              row.appendChild(chip);
             }
             if (hasAppImpact) {
               const countBadge = document.createElement('span');
@@ -2220,6 +2312,12 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
       renderAppOverlaysRef.current();
     }, [soxByDiagram, soxEnabled]);
 
+    // Vendor support arrives asynchronously too — redraw the application rows.
+    useEffect(() => {
+      if (!modelerRef.current) return;
+      renderAppOverlaysRef.current();
+    }, [supportByDiagram, supportEnabled]);
+
     // Re-validate task colors when task reference data changes
     useEffect(() => {
       if (allTaskNames.length && modelerRef.current) {
@@ -2562,9 +2660,12 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
       try {
         const canvas = modeler.get('canvas');
         const viewbox = canvas.viewbox();
+        // The banner scales with the diagram (see titleBannerTransform), so
+        // the gap above the first lane scales too.
         setTitleScreenPos({
           left: (anchor.x - viewbox.x) * viewbox.scale,
-          top: (anchor.y - viewbox.y) * viewbox.scale - TITLE_SCREEN_GAP_PX,
+          top: (anchor.y - viewbox.y) * viewbox.scale - TITLE_SCREEN_GAP_PX * viewbox.scale,
+          scale: viewbox.scale,
         });
       } catch {
         // best-effort
@@ -2633,7 +2734,8 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
         const viewbox = canvas.viewbox();
         setSectionScreenPositions(sectionAnchorsRef.current.map((anchor) => ({
           left: (anchor.x - viewbox.x) * viewbox.scale,
-          top: (anchor.y - viewbox.y) * viewbox.scale - TITLE_SCREEN_GAP_PX,
+          top: (anchor.y - viewbox.y) * viewbox.scale - TITLE_SCREEN_GAP_PX * viewbox.scale,
+          scale: viewbox.scale,
           name: anchor.name,
           breadcrumb: anchor.breadcrumb,
         })));
@@ -3013,9 +3115,6 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
             openSoxPanel(elementName, `Business flow · ${totalOnDiagram} controls on this diagram${openDeviations.length ? ` · ${withDeviations.length} with open deviations` : ''}`, listed);
           }}
           style={{
-            position: 'absolute',
-            top: -11,
-            left: -11,
             display: 'flex',
             alignItems: 'center',
             gap: 3,
@@ -3041,6 +3140,44 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
               ⚠ {openDeviations.length}
             </span>
           )}
+        </div>
+      );
+    }
+
+    // Vendor support for the whole flow: a chip on its own line under the
+    // title and breadcrumb, inside the banner (so it scales with it).
+    function renderDiagramSupportBadge(forDiagramId: string | null | undefined) {
+      if (!supportEnabled || !forDiagramId) return null;
+      const data = supportByDiagram[forDiagramId];
+      const flow = data?.flow;
+      if (!flow || !flow.checkpoints?.length || (!flow.totals.servers && !flow.totals.software)) return null;
+      const rating = flow.rating as SupportRating;
+      const now = flow.checkpoints[0];
+      const y1 = flow.checkpoints[1];
+      return (
+        <div
+          title={`${supportSummaryTitle(flow, 'Vendor support')}${flow.uncataloguedApplications.length ? `\nNot in catalog, not counted: ${flow.uncataloguedApplications.join(', ')}` : ''}${onOpenVendorSupport ? '\n\nClick to open in Vendor Support' : ''}`}
+          onClick={(e) => { e.stopPropagation(); onOpenVendorSupport?.(forDiagramId); }}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 4, height: 20, marginTop: 6,
+            padding: '0 8px 0 6px', borderRadius: 10, background: SUPPORT_BG[rating], color: SUPPORT_COLOR[rating], fontSize: 11, fontWeight: 700,
+            border: `1px solid ${SUPPORT_BORDER[rating]}`, cursor: onOpenVendorSupport ? 'pointer' : 'default', whiteSpace: 'nowrap',
+          }}
+        >
+          <span style={{ display: 'inline-flex' }} dangerouslySetInnerHTML={{ __html: SUPPORT_ICON_SVG(12, SUPPORT_COLOR[rating]) }} />
+          <span>{pctText(now.serversPct)} srv now · {pctText(y1?.serversPct)} / {pctText(y1?.softwarePct)} sw in 1y</span>
+        </div>
+      );
+    }
+
+    // Top-left corner of a title banner: SOX (the Jira impact badge owns the
+    // top-right corner; vendor support sits under the title, in the banner).
+    function renderDiagramCornerBadges(forDiagramId: string | null | undefined, elementName: string) {
+      const sox = renderDiagramSoxBadge(forDiagramId, elementName);
+      if (!sox) return null;
+      return (
+        <div style={{ position: 'absolute', top: -11, left: -11, display: 'flex', alignItems: 'center', gap: 6, zIndex: 1 }}>
+          {sox}
         </div>
       );
     }
@@ -3266,7 +3403,7 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
             style={{
               left: titleScreenPos ? `${titleScreenPos.left}px` : '0',
               top: titleScreenPos ? `${titleScreenPos.top}px` : '8px',
-              transform: 'translate(0, -100%)',
+              ...titleBannerTransform(titleScreenPos?.scale),
               cursor: 'pointer',
             }}
             onClick={() => {
@@ -3303,8 +3440,9 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
                   {highlightSearchText(diagramBreadcrumb, searchTerm)}
                 </div>
               )}
+              {renderDiagramSupportBadge(diagramId)}
               {renderDiagramImpactBadge(diagramId, diagramName)}
-              {renderDiagramSoxBadge(diagramId, diagramName)}
+              {renderDiagramCornerBadges(diagramId, diagramName)}
             </div>
           </div>
         )}
@@ -3357,7 +3495,7 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
               style={{
                 left: `${pos.left}px`,
                 top: `${pos.top}px`,
-                transform: 'translate(0, -100%)',
+                ...titleBannerTransform(pos.scale),
                 cursor: sectionDiagramId ? 'pointer' : 'default',
               }}
               onClick={() => { if (sectionDiagramId) setSelectedNoteTargetId(sectionDiagramId); }}
@@ -3381,8 +3519,9 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
                     {highlightSearchText(pos.breadcrumb, searchTerm)}
                   </div>
                 )}
+                {renderDiagramSupportBadge(sectionDiagramId)}
                 {renderDiagramImpactBadge(sectionDiagramId, pos.name)}
-                {renderDiagramSoxBadge(sectionDiagramId, pos.name)}
+                {renderDiagramCornerBadges(sectionDiagramId, pos.name)}
               </div>
             </div>
           );
@@ -3688,6 +3827,41 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(
                         ))}
                       </tbody></table>
                     </div>
+                    {selectedApp.vendorSupport?.checkpoints && selectedApp.vendorSupport.totals ? (() => {
+                      const vs = selectedApp.vendorSupport!;
+                      const rating = vs.rating as SupportRating;
+                      return (
+                        <div className="border-t border-gray-100 mt-3 pt-3">
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <span className="text-xs text-gray-500 uppercase tracking-wide">Vendor support</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold" style={{ background: SUPPORT_BG[rating], color: SUPPORT_COLOR[rating], border: `1px solid ${SUPPORT_BORDER[rating]}` }}>{SUPPORT_LABEL[rating]}</span>
+                          </div>
+                          <div className="text-xs text-gray-600 mb-1.5">{vs.totals!.servers} servers · {vs.totals!.software} software installs</div>
+                          <table className="w-full text-xs"><thead><tr className="text-gray-500"><td className="py-0.5"></td><td className="py-0.5 text-right">Servers</td><td className="py-0.5 text-right">Software</td></tr></thead><tbody>
+                            {vs.checkpoints!.map((c) => (
+                              <tr key={c.label}>
+                                <td className="py-0.5 text-gray-500 whitespace-nowrap">{c.label}</td>
+                                <td className="py-0.5 text-right text-gray-800" title={`hardware ${c.hardware} · OS ${c.os}`}>{c.serversAffected} ({pctText(c.serversPct)})</td>
+                                <td className="py-0.5 text-right text-gray-800">{c.software} ({pctText(c.softwarePct)})</td>
+                              </tr>
+                            ))}
+                          </tbody></table>
+                          {vs.nextLoss ? <div className="text-xs text-gray-700 mt-1.5">Next to lose support: <b>{vs.nextLoss.product} {vs.nextLoss.version}</b> on {vs.nextLoss.date}</div> : null}
+                          {vs.drivers?.length ? (
+                            <div className="mt-1.5">
+                              <div className="text-[11px] text-gray-500 mb-0.5">Losing support within 3 years</div>
+                              {vs.drivers.slice(0, 5).map((d) => (
+                                <div key={`${d.kind}|${d.product}|${d.version}`} className="text-xs text-gray-700 flex justify-between gap-2">
+                                  <span className="truncate">{d.product} {d.version}</span>
+                                  <span className="text-gray-500 whitespace-nowrap">{d.installs} · {d.earliest}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                          <div className="text-[11px] text-gray-400 mt-1.5">Hardware dates are estimates unless an administrator entered the vendor date.</div>
+                        </div>
+                      );
+                    })() : null}
                     {/* Every other field of the catalog record, grouped. */}
                     <ApplicationRecordDetails
                       key={`${meta?.correlationId || ''}|${selectedApp.name}`}

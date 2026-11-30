@@ -360,6 +360,61 @@ async function flowAssets(diagramId, { asOf, years = 3 } = {}) {
   return { diagramId: flow.diagramId, name: flow.name, asOf: iso(at), horizon: iso(horizon), count: rows.length, assets: rows };
 }
 
+/**
+ * One diagram, for the canvas: the flow's own summary plus a breakdown per
+ * application on it, keyed by lower-cased acronym (what task application
+ * rows show). Checkpoints are now and +1/+2/+3 years; ratings use the same
+ * rule as flows.
+ */
+async function diagramSupport(diagramId, { asOf } = {}) {
+  const base = await getBase();
+  const flow = base.flows.find((f) => f.diagramId === String(diagramId));
+  if (!flow) return null;
+  const at = asOf ? new Date(asOf) : new Date();
+  const points = checkpoints(at, 3);
+  const in12 = addMonths(at, 12).getTime();
+  const horizon = points[points.length - 1].date.getTime();
+
+  const summarize = (items) => {
+    const totals = totalsOf(items);
+    const atPoints = points.map((p) => ({ label: p.label, date: iso(p.date), ...countAt(items, p.date.getTime(), totals) }));
+    const next = items.filter((it) => !unsupportedAt(it, at.getTime()) && it.endTime !== null).sort((a, b) => a.endTime - b.endTime)[0];
+    return {
+      totals,
+      checkpoints: atPoints,
+      rating: items.length ? rate(atPoints[0], countAt(items, in12, totals)) : 'no data',
+      nextLoss: next ? { date: iso(next.endTime), kind: next.kind, vendor: next.vendor, product: next.product, version: next.version, asset: next.assetName } : null,
+      drivers: drivers(items, horizon, at.getTime(), 6),
+    };
+  };
+
+  const { appIds, uncatalogued, items } = resolveFlowItems(flow, base.catalog);
+  const byApplication = {};
+  for (const acr of flow.acronyms) {
+    const ids = (base.catalog.idsByAcronym.get(norm(acr)) || []).filter((id) => appIds.includes(id));
+    if (!ids.length) {
+      byApplication[norm(acr)] = { acronym: acr, catalogued: false, rating: 'no data' };
+      continue;
+    }
+    const appItems = ids.flatMap((id) => base.catalog.itemsByApp.get(id) || []);
+    byApplication[norm(acr)] = {
+      acronym: acr,
+      appIds: ids,
+      name: base.catalog.appById.get(ids[0])?.name || acr,
+      catalogued: true,
+      ...summarize(appItems),
+    };
+  }
+  return {
+    diagramId: flow.diagramId,
+    name: flow.name,
+    asOf: iso(at),
+    ratingRule: 'Red: 25%+ of servers or 10%+ of software unsupported now. Amber: anything unsupported now, or red levels within 12 months. Hardware dates are estimates unless an administrator entered the vendor date.',
+    flow: { ...summarize(items), uncataloguedApplications: uncatalogued },
+    byApplication,
+  };
+}
+
 // ── product register ─────────────────────────────────────────────────────
 
 let lastSyncAt = 0;
@@ -490,4 +545,4 @@ function groupBy(list, fn) {
   return m;
 }
 
-module.exports = { computeFlowSupport, flowAssets, listProducts, syncRegister, getBase, setOverride, unsupportedAt };
+module.exports = { computeFlowSupport, flowAssets, diagramSupport, listProducts, syncRegister, getBase, setOverride, unsupportedAt };
