@@ -108,19 +108,24 @@ const getFlow = {
 const flowScorecards = {
   name: 'flow_scorecards',
   label: 'Reading flow scorecards',
-  description: 'Per-flow scorecards: annual total cost of ownership (TCO, latest year, with run vs development split and prior year), SOX scope (controls, compliance %, open deviations by severity, overdue), and security/defect risk. Filter by diagramIds, flow names or domain; sort to find the most expensive or least compliant.',
+  description: 'Per-flow scorecards (the Dashboard\'s Process Flow Scorecards): annual total cost of ownership (TCO, latest year, with run vs development split and prior year), SOX scope (controls, compliance %, open deviations by severity, overdue), security/defect risk, and vendor support exposure (rating red/amber/green/no data; share of the flow\'s servers with unsupported hardware or OS and of its software past end of support, now and at +1/+2/+3 years; next item to lose support; hardware dates are estimates unless an administrator entered the vendor date). Filter by diagramIds, flow names or domain; sort to find the most expensive, least compliant or most exposed to unsupported technology.',
   input_schema: {
     type: 'object',
     properties: {
       diagramIds: { type: 'array', items: { type: 'string' } },
       names: { type: 'array', items: { type: 'string' }, description: 'Flow names (partial match)' },
       domain: { type: 'string' },
-      sortBy: { type: 'string', enum: ['tco', 'tco_change', 'sox_compliance', 'open_deviations', 'name'], description: 'Default tco (highest first)' },
+      sortBy: { type: 'string', enum: ['tco', 'tco_change', 'sox_compliance', 'open_deviations', 'vendor_support_now', 'vendor_support_1y', 'name'], description: 'Default tco (highest first). vendor_support_* = most unsupported servers (then software) first, now or in 1 year' },
       limit: { type: 'integer', minimum: 1, maximum: 111, description: 'Default 15' },
     },
   },
   async handler(args, api) {
-    const data = await api.get('/dashboard/flow-scorecards');
+    // Vendor support is merged in best-effort, as on the Dashboard: if it fails the rest still answers.
+    const [data, support] = await Promise.all([
+      api.get('/dashboard/flow-scorecards'),
+      api.get('/support-lifecycle/flows').catch(() => null),
+    ]);
+    const supportById = new Map((support?.flows || []).map((f) => [String(f.diagramId), f]));
     let rows = data.scorecards || [];
     if (args.diagramIds?.length) rows = rows.filter((r) => args.diagramIds.includes(String(r.diagramId)));
     if (args.names?.length) { const ns = args.names.map(norm); rows = rows.filter((r) => ns.some((n) => norm(r.name).includes(n))); }
@@ -131,7 +136,27 @@ const flowScorecards = {
       tco_change: (a, b) => ((b.tco?.total || 0) - (b.tco?.priorYearTotal || 0)) - ((a.tco?.total || 0) - (a.tco?.priorYearTotal || 0)),
       sox_compliance: (a, b) => (a.sox?.compliancePct ?? 101) - (b.sox?.compliancePct ?? 101),
       open_deviations: (a, b) => (b.sox?.openDeviations || 0) - (a.sox?.openDeviations || 0),
+      vendor_support_now: (a, b) => supportScore(b, 0) - supportScore(a, 0),
+      vendor_support_1y: (a, b) => supportScore(b, 1) - supportScore(a, 1),
       name: (a, b) => clean(a.name).localeCompare(clean(b.name)),
+    };
+    function supportScore(r, i) {
+      const c = supportById.get(String(r.diagramId))?.checkpoints?.[i];
+      return c ? c.serversPct + c.softwarePct / 1000 : -1;
+    }
+    const vendorSupport = (r) => {
+      const f = supportById.get(String(r.diagramId));
+      if (!f) return support ? { rating: 'no data' } : { unavailable: true };
+      if (!f.totals.servers && !f.totals.software) return { rating: 'no data', note: 'None of the flow\'s applications has catalogued servers or software.' };
+      return {
+        rating: f.rating,
+        servers: f.totals.servers,
+        softwareInstalls: f.totals.software,
+        checkpoints: f.checkpoints.map((c) => ({ when: c.label, date: c.date, serversUnsupported: c.serversAffected, serversPct: c.serversPct, hardware: c.hardware, os: c.os, softwareUnsupported: c.software, softwarePct: c.softwarePct })),
+        outOfWarrantyNow: f.checkpoints[0]?.outOfWarranty,
+        nextLoss: f.nextLoss,
+        uncataloguedApplications: f.uncataloguedApplications?.length ? f.uncataloguedApplications : undefined,
+      };
     };
     rows = [...rows].sort(sorters[args.sortBy] || sorters.tco);
     const limit = Math.min(args.limit || 15, 111);
@@ -140,8 +165,17 @@ const flowScorecards = {
       tco: r.tco ? { year: r.tco.year, total: r.tco.total, run: r.tco.run, development: r.tco.development, priorYearTotal: r.tco.priorYearTotal } : null,
       sox: r.sox?.inScope ? { controls: r.sox.controlCount, compliancePct: r.sox.compliancePct, openDeviations: r.sox.openDeviations, bySeverity: r.sox.bySeverity, overdue: r.sox.overdueDeviations } : { inScope: false },
       security: r.security, defect: r.defect,
+      vendorSupport: vendorSupport(r),
     }));
-    return { result: { tcoYear: data.tcoYear, totalMatches: rows.length, flows: out }, refs: rows.slice(0, limit).map(flowRef) };
+    return {
+      result: {
+        tcoYear: data.tcoYear, totalMatches: rows.length,
+        vendorSupportAsOf: support?.asOf || null,
+        vendorSupportRule: support?.ratingRule || 'Vendor support data unavailable right now.',
+        flows: out,
+      },
+      refs: rows.slice(0, limit).map(flowRef),
+    };
   },
 };
 

@@ -10,6 +10,14 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 — Vendor support in Ask BIQ's flow_scorecards tool
+- `flow_scorecards` ([tools.js](server/services/assistant/tools.js)) now also fetches `/support-lifecycle/flows` best-effort, in parallel; if it fails, each flow gets `vendorSupport: {unavailable: true}`.
+  - Each flow gains `vendorSupport`: rating; servers and software installs; checkpoints now / +1 / +2 / +3 years (servers unsupported and %, hardware / OS, software unsupported and %); out of warranty now; next loss; uncatalogued applications. A flow without catalogued infrastructure gets "no data" plus a note.
+  - The result adds `vendorSupportAsOf` and `vendorSupportRule`.
+  - New sortBy `vendor_support_now` / `vendor_support_1y`. The description covers it, including the hardware-estimate caveat.
+- **Verified:** the question "scorecards for the 5 flows most exposed to unsupported vendor tech now" took 17 s and 1 tool. Its top 5 and percentages match the API exactly. The answer noted the shared MES-PRO tie and the uncatalogued-application gap.
+- Not committed.
+
 ### 2026-11-29 (2) — Pushed to main; user scott_t
 - Committed `7631e48` (the vendor support row on the flow scorecards and the Vendor Support scroll fix; the 2026-11-29 entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m33s; live `/api/health` returns version `7631e48`.
 - At the user's request, created user `scott_t` (role Editor, with a password) via `POST /api/admin/users`, so it is hashed and recorded in User Activity. Sign-in was verified, and a wrong password gets 401. Atlas is shared, so the account exists on Azure too. The password is deliberately not recorded here.
