@@ -10,6 +10,10 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (6) — Pushed to main
+- Committed `f2286c5` (canvas vendor support, tile attention indicators, title banner zoom scaling, shared `flowHealth.ts`; the 2026-11-30 (3)–(5) entries below are now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m57s; live `/api/health` returns version `f2286c5`.
+- Checked on Azure: `/support-lifecycle/diagram/<Brand Partnership Activation>` returns flow amber (10.3% now), analytics-hub amber, and the two uncatalogued apps as no data, the same as local.
+
 ### 2026-11-30 (5) — Title banner scales with the diagram; vendor support chip under the title
 - At the user's request ([BpmnEditor.tsx](client/src/components/BpmnEditor.tsx)):
   - **The title banner now scales with the canvas zoom.** Single and composite banners use `titleBannerTransform(scale)` = `translate(0,-100%) scale(s)`, origin left bottom, so they are pinned at the anchor above the first lane.
