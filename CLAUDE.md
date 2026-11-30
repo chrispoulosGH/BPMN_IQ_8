@@ -10,6 +10,12 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (8) — Pushed to main
+- Committed `1a209fc` (Ask BIQ attention indicators + vendor support in `get_flow`; the 2026-11-30 (7) entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m10s; live `/api/health` returns version `1a209fc`.
+- Checked on Azure:
+  - `/support-lifecycle/applications`: 95 apps (5 red / 86 amber / 4 green), the same as local.
+  - Ask BIQ answered a short vendor support question for Special Finance Processing correctly (30% now → 41% / 51% in 1 year, Redis Insight first, estimate caveat). The test conversation was deleted.
+
 ### 2026-11-30 (7) — Attention indicators in Ask BIQ answers
 - User-approved recommendations: chips for **every measure** (SOX, Jira, security, defect, vendor support), **red/amber only**.
 - **Server:**
