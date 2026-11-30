@@ -78,7 +78,7 @@ const searchFlows = {
 const getFlow = {
   name: 'get_flow',
   label: 'Reading a flow',
-  description: 'One business flow in detail: its hierarchy (domain, subdomain, value stream, capability), description, and every task in order with its actor and applications. Give diagramId (preferred) or the flow name.',
+  description: 'One business flow in detail: its hierarchy (domain, subdomain, value stream, capability), description, every task in order with its actor and applications, and vendor support: the flow\'s rating and share of servers / software unsupported now and at +1/+2/+3 years, the same per application, and per task which of its applications need attention. Give diagramId (preferred) or the flow name.',
   input_schema: {
     type: 'object',
     properties: { diagramId: { type: 'string' }, name: { type: 'string' } },
@@ -86,8 +86,28 @@ const getFlow = {
   async handler(args, api) {
     const found = await resolveFlow(api, args);
     if (!found) return { result: { error: 'No flow matches. Use search_flows first.' }, refs: [] };
-    const d = await api.get(`/diagrams/${found._id}`);
+    const [d, support] = await Promise.all([
+      api.get(`/diagrams/${found._id}`),
+      api.get(`/support-lifecycle/diagram/${found._id}`).catch(() => null),
+    ]);
     const apps = appsOf(d);
+    const appSupport = (name) => support?.byApplication?.[norm(name)] || null;
+    const slimPoint = (c) => ({ when: c.label, date: c.date, serversUnsupported: c.serversAffected, serversPct: c.serversPct, hardware: c.hardware, os: c.os, softwareUnsupported: c.software, softwarePct: c.softwarePct });
+    const slimSummary = (x) => (x?.checkpoints ? {
+      rating: x.rating, servers: x.totals.servers, softwareInstalls: x.totals.software,
+      checkpoints: x.checkpoints.map(slimPoint), nextLoss: x.nextLoss,
+      productsLosingSupport: (x.drivers || []).slice(0, 5).map((dr) => ({ kind: dr.kind, product: dr.product, version: dr.version, installs: dr.installs, unsupportedNow: dr.unsupportedNow, from: dr.earliest })),
+    } : null);
+    const vendorSupport = support ? {
+      asOf: support.asOf,
+      rule: support.ratingRule,
+      flow: { ...slimSummary(support.flow), uncataloguedApplications: support.flow.uncataloguedApplications },
+      applications: Object.fromEntries(apps.map((a) => {
+        const x = appSupport(a);
+        return [a, x && x.catalogued ? slimSummary(x) : { rating: 'no data', note: 'Not in the application catalog, or no servers/software catalogued: exposure not counted.' }];
+      })),
+    } : { unavailable: true };
+    const needsAttention = (name) => ['red', 'amber'].includes(appSupport(name)?.rating);
     return {
       result: {
         diagramId: String(d._id),
@@ -97,8 +117,13 @@ const getFlow = {
         lineOfBusiness: clean(d.lineOfBusiness), product: clean(d.product), channel: clean(d.channel),
         status: d.status, version: d.version, owner: d.owner || null,
         description: short(d.description, 600),
-        tasks: (d.tasks || []).map((t, i) => ({ step: i + 1, name: clean(t.name), actor: t.actor || null, next: t.target || null, applications: (t.applications || []).map((a) => clean(a.name)) })),
+        tasks: (d.tasks || []).map((t, i) => {
+          const taskApps = (t.applications || []).map((a) => clean(a.name));
+          const flagged = taskApps.filter(needsAttention);
+          return { step: i + 1, name: clean(t.name), actor: t.actor || null, next: t.target || null, applications: taskApps, ...(flagged.length ? { vendorSupportAttention: flagged } : {}) };
+        }),
         applications: apps,
+        vendorSupport,
       },
       refs: [flowRef(d), ...apps.map((a) => appRef(a))],
     };

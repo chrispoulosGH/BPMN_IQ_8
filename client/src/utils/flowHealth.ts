@@ -10,7 +10,7 @@
  *   Support   the Vendor Support tab's rating
  *   Overall   Critical = 2+ red; Needs attention = 1 red or 2+ amber
  */
-import { getFlowScorecards, getJiraFlowAggregates, getVendorSupport, type JiraFlowAggregate, type SupportFlow } from '../api';
+import { getApplicationSupportIndex, getFlowScorecards, getJiraFlowAggregates, getVendorSupport, type ApplicationSupport, type JiraFlowAggregate, type SupportFlow } from '../api';
 import type { FlowScorecard } from '../types';
 import { RAG_COLOR } from './domainExposure';
 
@@ -100,5 +100,15 @@ export function loadFlowHealth({ fresh = false } = {}): Promise<FlowHealthIndex>
   })();
   cached = { at: Date.now(), promise };
   promise.catch(() => { cached = null; });
+  return promise;
+}
+
+let appCached: { at: number; promise: Promise<Map<string, ApplicationSupport>> } | null = null;
+/** Vendor support per application (lower-cased acronym), shared and cached like loadFlowHealth. */
+export function loadApplicationSupport({ fresh = false } = {}): Promise<Map<string, ApplicationSupport>> {
+  if (appCached && !fresh && Date.now() - appCached.at < TTL_MS) return appCached.promise;
+  const promise = getApplicationSupportIndex().then((r) => new Map(Object.entries(r.byAcronym || {})));
+  appCached = { at: Date.now(), promise };
+  promise.catch(() => { appCached = null; });
   return promise;
 }

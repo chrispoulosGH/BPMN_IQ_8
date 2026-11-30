@@ -1023,6 +1023,16 @@ export interface DiagramSupportResponse {
 }
 export const getDiagramVendorSupport = (diagramId: string): Promise<DiagramSupportResponse> =>
   api.get(`/support-lifecycle/diagram/${encodeURIComponent(diagramId)}`).then((r) => r.data as DiagramSupportResponse);
+export interface ApplicationSupport {
+  acronym: string; name: string; rating: SupportRating;
+  servers?: number; software?: number;
+  now?: { serversAffected: number; serversPct: number; software: number; softwarePct: number };
+  in1y?: { serversAffected: number; serversPct: number; software: number; softwarePct: number };
+  nextLoss?: { date: string; kind: string; product: string; version: string } | null;
+}
+/** Every catalogued application's vendor support, keyed by lower-cased acronym. */
+export const getApplicationSupportIndex = (): Promise<{ asOf: string; byAcronym: Record<string, ApplicationSupport> }> =>
+  api.get('/support-lifecycle/applications').then((r) => r.data);
 export const getVendorSupportProducts = (): Promise<SupportProduct[]> =>
   api.get('/support-lifecycle/products').then((r) => r.data as SupportProduct[]);
 export const setVendorSupportOverride = (key: string, date: string | null, note?: string): Promise<{ success: boolean }> =>

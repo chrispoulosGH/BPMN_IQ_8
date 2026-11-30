@@ -6,6 +6,8 @@
  *        every unsupported or upcoming item behind one flow
  *   GET  /api/support-lifecycle/diagram/:diagramId
  *        one diagram for the canvas: flow summary + per-application breakdown
+ *   GET  /api/support-lifecycle/applications
+ *        every catalogued application's rating and now / +1 year exposure, by acronym
  *   GET  /api/support-lifecycle/products?kind=&q=&withinYears=
  *        the vendor support register (one row per model / OS version / product version)
  *   POST /api/support-lifecycle/sync   re-read the catalog and update the register now
@@ -15,7 +17,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const User = require('../models/User');
-const { computeFlowSupport, flowAssets, diagramSupport, listProducts, syncRegister, getBase, setOverride } = require('../services/supportLifecycle');
+const { computeFlowSupport, flowAssets, diagramSupport, applicationSupportIndex, listProducts, syncRegister, getBase, setOverride } = require('../services/supportLifecycle');
 
 const router = express.Router();
 const validDate = (v) => (v && !Number.isNaN(new Date(v).getTime()) ? v : undefined);
@@ -53,6 +55,14 @@ router.get('/diagram/:diagramId', async (req, res) => {
     const out = await diagramSupport(req.params.diagramId, { asOf: validDate(req.query.asOf) });
     if (!out) return res.status(404).json({ error: 'Flow not found' });
     res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/applications', async (req, res) => {
+  try {
+    res.json(await applicationSupportIndex({ asOf: validDate(req.query.asOf) }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

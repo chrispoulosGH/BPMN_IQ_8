@@ -5,15 +5,19 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   askBiq, deleteAskBiqConversation, getAskBiqConversation, getAskBiqConversations, getAskBiqStatus,
-  type AskBiqRef, type AskBiqTurn,
+  type ApplicationSupport, type AskBiqRef, type AskBiqTurn,
 } from '../api';
 import { SmcMark } from './brand/SmcLogo';
+import { ApplicationSupportChip, FlowAttention } from './AttentionChips';
+import { loadApplicationSupport, loadFlowHealth, type FlowHealthIndex } from '../utils/flowHealth';
 
 /**
  * "Ask BIQ": a chat panel that answers questions from live BIQ data
  * (server/services/assistant). Answers stream in; the lookups the assistant
  * made are listed under each answer; cited flows, applications, controls and
- * Jira issues become links.
+ * Jira issues become links. The first mention of each flow / application in
+ * an answer gets attention chips (SOX, Jira, security, defect, vendor
+ * support; red / amber only) from live data, not from the model's text.
  */
 
 export interface AskBiqContext { tab?: string; diagramId?: string; diagramName?: string; application?: string }
@@ -43,19 +47,38 @@ const SUGGESTIONS = [
 // Inside Markdown tables the model escapes the separator as "\|".
 const MARKER = /\[\[(flow|app|control|jira):([^|\]\\]+)\\?(?:\|([^\]]+))?\]\]/g;
 
-/** [[flow:id|Name]] → [Name](biq:flow/id); Jira keys link straight to Jira when the URL is known. */
+/**
+ * [[flow:id|Name]] → [Name](biq:flow/id); Jira keys link straight to Jira
+ * when the URL is known. The first mention of each flow / application gets
+ * a "#first" suffix so only it shows attention chips — decided here, in a
+ * pure pass over the text, not during rendering (React may render twice).
+ */
 function toMarkdown(text: string, refs: Map<string, AskBiqRef>): string {
+  const seen = new Set<string>();
   return text.replace(MARKER, (_m, kind: string, rawId: string, rawName?: string) => {
     const id = rawId.trim();
     const ref = refs.get(`${kind}:${id}`);
     const label = (rawName || (kind === 'jira' || kind === 'control' ? id : ref?.name) || id).replace(/[[\]]/g, '');
     if (kind === 'jira' && ref?.url) return `[${label}](${ref.url})`;
-    return `[${label}](biq:${kind}/${encodeURIComponent(id)})`;
+    const key = `${kind}:${id.toLowerCase()}`;
+    const first = (kind === 'flow' || kind === 'app') && !seen.has(key);
+    seen.add(key);
+    return `[${label}](biq:${kind}/${encodeURIComponent(id)}${first ? '#first' : ''})`;
   });
 }
 
 export default function AskBiqPanel({ open, onClose, context, onOpenFlow, onOpenApplication }: Props) {
   const [status, setStatus] = useState<{ configured: boolean; model: string } | null>(null);
+  const [flowHealth, setFlowHealth] = useState<FlowHealthIndex | null>(null);
+  const [appSupport, setAppSupport] = useState<Map<string, ApplicationSupport> | null>(null);
+  // Chip data: loaded when the panel opens, refreshed (2-minute shared cache) on later opens.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    loadFlowHealth().then((h) => { if (live) setFlowHealth(h); }).catch(() => {});
+    loadApplicationSupport().then((m) => { if (live) setAppSupport(m); }).catch(() => {});
+    return () => { live = false; };
+  }, [open]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [history, setHistory] = useState<Array<{ id: string; title: string; updatedAt: string }>>([]);
@@ -143,13 +166,19 @@ export default function AskBiqPanel({ open, onClose, context, onOpenFlow, onOpen
 
   const suggestions = useMemo(() => {
     const list = [...SUGGESTIONS];
-    if (context?.diagramName) list.unshift(`What does ${context.diagramName} cost, what SOX findings and Jira work affect it, and which applications does it depend on?`);
+    if (context?.diagramName) {
+      list.unshift(`What vendor support risks does ${context.diagramName} have over the next 3 years?`);
+      list.unshift(`What does ${context.diagramName} cost, what SOX findings and Jira work affect it, and which applications does it depend on?`);
+    }
     if (context?.application) list.unshift(`Tell me about ${context.application}: owners, cost, risk and the flows that use it.`);
     return list.slice(0, 6);
   }, [context]);
 
   const renderAnswer = (turn: Turn) => {
     const refs = new Map((turn.refs || []).map((r) => [`${r.kind}:${r.id}`, r]));
+    // Chips go on the first mention only (marked by toMarkdown), so tables
+    // and repeated names stay readable; not while the answer is streaming.
+    const showChips = !turn.streaming;
     return (
       <div className="askbiq-md text-sm leading-6 text-slate-800">
         <ReactMarkdown
@@ -158,10 +187,27 @@ export default function AskBiqPanel({ open, onClose, context, onOpenFlow, onOpen
           components={{
             a: ({ href, children }) => {
               if (href?.startsWith('biq:')) {
-                const [kind, ...rest] = href.slice(4).split('/');
+                const first = href.endsWith('#first');
+                const [kind, ...rest] = href.slice(4).replace(/#first$/, '').split('/');
                 const id = decodeURIComponent(rest.join('/'));
-                if (kind === 'flow') return <button type="button" className="askbiq-link" onClick={() => onOpenFlow(id)} title="Open this flow">{children}</button>;
-                if (kind === 'app') return <button type="button" className="askbiq-link" onClick={() => onOpenApplication(id)} title="Open this application">{children}</button>;
+                if (kind === 'flow') {
+                  const health = flowHealth?.byId.get(id);
+                  return (
+                    <>
+                      <button type="button" className="askbiq-link" onClick={() => onOpenFlow(id)} title="Open this flow">{children}</button>
+                      {health && first && showChips ? <FlowAttention health={health} compact /> : null}
+                    </>
+                  );
+                }
+                if (kind === 'app') {
+                  const support = appSupport?.get(id.trim().toLowerCase());
+                  return (
+                    <>
+                      <button type="button" className="askbiq-link" onClick={() => onOpenApplication(id)} title="Open this application">{children}</button>
+                      {support && first && showChips ? <ApplicationSupportChip app={support} compact /> : null}
+                    </>
+                  );
+                }
                 return <Tooltip title={refs.get(`${kind}:${id}`)?.name || id}><span className="askbiq-chip">{children}</span></Tooltip>;
               }
               return <a href={href} target="_blank" rel="noreferrer">{children}</a>;

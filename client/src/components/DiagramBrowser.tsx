@@ -1,74 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { App as AntApp, Alert, AutoComplete, Button, Empty, Input, Popconfirm, Spin, Select, Switch, Tag, Tooltip, Typography } from 'antd';
-import { BugOutlined, ClearOutlined, CloseOutlined, CloudServerOutlined, FolderOpenOutlined, LockOutlined, PartitionOutlined, SafetyCertificateOutlined, ScheduleOutlined, SearchOutlined } from '@ant-design/icons';
-import type { ReactNode } from 'react';
+import { ClearOutlined, CloseOutlined, FolderOpenOutlined, PartitionOutlined, SearchOutlined } from '@ant-design/icons';
+import { FlowAttention } from './AttentionChips';
 import type { DiagramMeta, FactoryNeighborhoodSummary } from '../types';
 import { deleteDiagramWithComponent, getCanonicalTypes, getDashboardValueStreamRelationships, getDiagramsForNeighborhood } from '../api';
 import { stateTagColor } from '../stateUtils';
-import { LEVEL_LABEL, loadFlowHealth, type FlowHealth, type FlowHealthIndex, type Level } from '../utils/flowHealth';
+import { LEVEL_LABEL, loadFlowHealth, type FlowHealthIndex } from '../utils/flowHealth';
 
 const { Text } = Typography;
 
-// ─── Attention indicators on the search tiles ───
-// Same ratings as the Dashboard's Process Flow Scorecards (utils/flowHealth.ts).
-// Only measures that need attention (red / amber) get a chip, so a healthy
-// tile stays clean. Each chip has an icon and a word, never colour alone.
-const CHIP_STYLE: Record<'red' | 'amber', { bg: string; border: string; text: string }> = {
-  red: { bg: '#fff1f0', border: '#ffa39e', text: '#a8071a' },
-  amber: { bg: '#fffbe6', border: '#ffd666', text: '#874d00' },
-};
-const pct = (n?: number | null) => `${Math.round(n || 0)}%`;
-
-function AttentionChip({ level, icon, label, tip }: { level: Level; icon: ReactNode; label: string; tip: ReactNode }) {
-  if (level !== 'red' && level !== 'amber') return null;
-  const c = CHIP_STYLE[level];
-  return (
-    <Tooltip title={tip} mouseEnterDelay={0.2}>
-      <span
-        className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] font-medium leading-5"
-        style={{ background: c.bg, border: `1px solid ${c.border}`, color: c.text }}
-      >
-        {icon}{label}
-      </span>
-    </Tooltip>
-  );
-}
-
-function FlowAttention({ health }: { health: FlowHealth }) {
-  const { levels, scorecard, jira, support } = health;
-  const sox = scorecard?.sox;
-  const now = support?.checkpoints?.[0];
-  const in1y = support?.checkpoints?.[1];
-  const chips = [
-    sox && (
-      <AttentionChip key="sox" level={levels.sox} icon={<SafetyCertificateOutlined />}
-        label={sox.openDeviations ? `SOX ⚠${sox.openDeviations}` : `SOX ${pct(sox.compliancePct)}`}
-        tip={<div className="text-xs leading-5"><b>SOX</b>: {sox.compliancePct}% of {sox.controlCount} controls free of open deviations · {sox.openDeviations} open (High {sox.bySeverity.High}, Medium {sox.bySeverity.Medium}, Low {sox.bySeverity.Low}){sox.overdueDeviations ? ` · ${sox.overdueDeviations} past remediation date` : ''}</div>} />
-    ),
-    jira && (
-      <AttentionChip key="jira" level={levels.jira} icon={<ScheduleOutlined />}
-        label={jira.late.issues ? `Jira ${jira.late.issues} late` : `Jira ${jira.dueSoon7.issues} due soon`}
-        tip={<div className="text-xs leading-5"><b>Jira</b>: {jira.issueCount} open issues, {jira.storyPoints.total} story points · {jira.late.issues} late ({jira.late.points} pts, up to {jira.late.maxDaysOverdue} days overdue) · {jira.dueSoon7.issues} due within 7 days</div>} />
-    ),
-    scorecard?.security && (
-      <AttentionChip key="security" level={levels.security} icon={<LockOutlined />}
-        label={`Security ${pct(scorecard.security.probability)}`}
-        tip={<div className="text-xs leading-5"><b>Security risk</b>: {scorecard.security.probability}% estimated breach probability ({scorecard.security.severity}) · {scorecard.security.atRiskAssets} of {scorecard.security.assets} servers/software at risk</div>} />
-    ),
-    scorecard?.defect && (
-      <AttentionChip key="defect" level={levels.defect} icon={<BugOutlined />}
-        label={`Defect ${pct(scorecard.defect.probability)}`}
-        tip={<div className="text-xs leading-5"><b>Defect risk</b>: {scorecard.defect.probability}% estimated failure probability ({scorecard.defect.criticality}) · {scorecard.defect.atRiskAssets} of {scorecard.defect.assets} servers/software at risk</div>} />
-    ),
-    now && (
-      <AttentionChip key="support" level={levels.support} icon={<CloudServerOutlined />}
-        label={now.serversAffected || now.software ? `Support ${pct(now.serversPct)}` : `Support ${pct(in1y?.serversPct)} in 1y`}
-        tip={<div className="text-xs leading-5"><b>Vendor support</b>: {now.serversAffected} of {support!.totals.servers} servers ({pct(now.serversPct)}) and {now.software} software installs unsupported now{in1y ? ` · in 1 year ${pct(in1y.serversPct)} of servers, ${pct(in1y.softwarePct)} of software` : ''}{support!.nextLoss ? ` · next: ${support!.nextLoss.product} ${support!.nextLoss.version} on ${support!.nextLoss.date}` : ''}. Hardware dates are estimates.</div>} />
-    ),
-  ].filter(Boolean);
-  if (!chips.length) return null;
-  return <div className="mt-2 flex flex-wrap gap-1">{chips}</div>;
-}
+// Attention chips on the tiles: components/AttentionChips.tsx (same ratings as the Dashboard).
 
 interface FilterDefinition {
   key: string;

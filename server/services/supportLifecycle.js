@@ -415,6 +415,41 @@ async function diagramSupport(diagramId, { asOf } = {}) {
   };
 }
 
+/**
+ * Every catalogued application's vendor support, keyed by lower-cased
+ * acronym: rating, servers/software, now and +1 year, next loss. Used to put
+ * status chips next to application names (Ask BIQ answers). An acronym
+ * shared by two app ids uses the ids that have infrastructure, as flows do.
+ */
+async function applicationSupportIndex({ asOf } = {}) {
+  const base = await getBase();
+  const at = asOf ? new Date(asOf) : new Date();
+  const t0 = at.getTime();
+  const t1 = addMonths(at, 12).getTime();
+  const byAcronym = {};
+  for (const [key, ids] of base.catalog.idsByAcronym.entries()) {
+    const withAssets = ids.filter((id) => base.catalog.itemsByApp.has(id));
+    const items = (withAssets.length ? withAssets : ids).flatMap((id) => base.catalog.itemsByApp.get(id) || []);
+    const app = base.catalog.appById.get(ids[0]);
+    if (!items.length) { byAcronym[key] = { acronym: app?.acronym || key, name: app?.name || key, rating: 'no data' }; continue; }
+    const totals = totalsOf(items);
+    const now = countAt(items, t0, totals);
+    const in1y = countAt(items, t1, totals);
+    const next = items.filter((it) => !unsupportedAt(it, t0) && it.endTime !== null).sort((a, b) => a.endTime - b.endTime)[0];
+    byAcronym[key] = {
+      acronym: app?.acronym || key,
+      name: app?.name || key,
+      rating: rate(now, in1y),
+      servers: totals.servers,
+      software: totals.software,
+      now: { serversAffected: now.serversAffected, serversPct: now.serversPct, software: now.software, softwarePct: now.softwarePct },
+      in1y: { serversAffected: in1y.serversAffected, serversPct: in1y.serversPct, software: in1y.software, softwarePct: in1y.softwarePct },
+      nextLoss: next ? { date: iso(next.endTime), kind: next.kind, product: next.product, version: next.version } : null,
+    };
+  }
+  return { asOf: iso(at), byAcronym };
+}
+
 // ── product register ─────────────────────────────────────────────────────
 
 let lastSyncAt = 0;
@@ -545,4 +580,4 @@ function groupBy(list, fn) {
   return m;
 }
 
-module.exports = { computeFlowSupport, flowAssets, diagramSupport, listProducts, syncRegister, getBase, setOverride, unsupportedAt };
+module.exports = { computeFlowSupport, flowAssets, diagramSupport, applicationSupportIndex, listProducts, syncRegister, getBase, setOverride, unsupportedAt };

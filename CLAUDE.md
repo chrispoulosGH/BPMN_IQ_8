@@ -10,6 +10,23 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (7) — Attention indicators in Ask BIQ answers
+- User-approved recommendations: chips for **every measure** (SOX, Jira, security, defect, vendor support), **red/amber only**.
+- **Server:**
+  - New `applicationSupportIndex()` + `GET /api/support-lifecycle/applications`: every catalogued app by lower-cased acronym, with rating, servers / software, now and +1 year, next loss. Today 95 apps: 5 red, 86 amber, 4 green.
+  - `get_flow` (tools.js) now also fetches `/support-lifecycle/diagram/:id` best-effort. It adds `vendorSupport` (flow summary with checkpoints and the top 5 products losing support; per application the same, or "no data" for uncatalogued) and per-task `vendorSupportAttention` (that task's red/amber apps).
+  - The system prompt now says to mention red/amber vendor support exposure (with the estimate / uncatalogued caveats) when describing a flow or app, and that the app shows status chips, so the model needn't repeat every rating.
+- **Client:**
+  - The tile chips moved to the shared [AttentionChips.tsx](client/src/components/AttentionChips.tsx) (`AttentionChip`, `FlowAttention`, `ApplicationSupportChip`; `compact` = icon + value, the tooltip names the measure). DiagramBrowser imports it.
+  - `loadApplicationSupport()` (cached) in flowHealth.ts; `getApplicationSupportIndex` and `ApplicationSupport` in api.ts.
+  - [AskBiqPanel.tsx](client/src/components/AskBiqPanel.tsx) loads flow health + the app index when opened, and puts compact chips after the **first mention** of each flow / app link (not while streaming). New context suggestion: "What vendor support risks does <flow> have over the next 3 years?"
+- **Bug found and fixed:** the first version tracked "first mention" with a Set mutated during render. React StrictMode renders twice, so the kept render saw every link as already chipped and showed **no chips**. Now `toMarkdown` marks first mentions with `#first` on the `biq:` URL in a pure pass.
+- **Verified:**
+  - "Tell me about the Special Finance Processing flow." (no mention of support) took 21 s and 6 tools (get_flow first). The answer had its own "Vendor support (red)" section with now / 1 year / drivers / caveat.
+  - In the panel: chips ⚠2 / 6 late / 30% after the flow link and 30% after CREDIT-DECIDE; tooltip checked. Test conversation deleted.
+  - `tsc` 0 errors.
+- Not committed.
+
 ### 2026-11-30 (6) — Pushed to main
 - Committed `f2286c5` (canvas vendor support, tile attention indicators, title banner zoom scaling, shared `flowHealth.ts`; the 2026-11-30 (3)–(5) entries below are now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m57s; live `/api/health` returns version `f2286c5`.
 - Checked on Azure: `/support-lifecycle/diagram/<Brand Partnership Activation>` returns flow amber (10.3% now), analytics-hub amber, and the two uncatalogued apps as no data, the same as local.
