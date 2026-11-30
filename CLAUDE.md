@@ -10,6 +10,9 @@
 ## Session log
 Newest entry first. Each entry: date, what was in flight, what's uncommitted/unresolved.
 
+### 2026-11-30 (10) — Pushed to main
+- Committed `2d49a88` (collapsible Diagram Search / process flow tile columns; the 2026-11-30 (9) entry below is now committed), fast-forwarded and pushed `main`. The deploy succeeded in 5m34s; live `/api/health` returns version `2d49a88`.
+
 ### 2026-11-30 (9) — Collapsible Diagram Search and process flow tile columns
 - [DiagramBrowser.tsx](client/src/components/DiagramBrowser.tsx): each column has a "<" (LeftOutlined) button in its header.
   - Collapsing folds it into a 34 px `CollapsedStrip` with ">" (RightOutlined) and a vertical label, which also expands. The labels are "Diagram Search" ("(filtered)" when criteria are set) and "Process flows (N)".
